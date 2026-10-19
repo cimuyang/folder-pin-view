@@ -1,12 +1,12 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { JSDOM } from 'jsdom';
-import { ancestorPaths, comparator, containsPath, entryPath, getZone, normalizeData, remapData, removePath, revealScroll, revealZone, validName } from '../src/model';
+import { ancestorPaths, browsingPath, comparator, containsPath, entryPath, getZone, normalizeData, remapData, removePath, revealScroll, revealZone, validName } from '../src/model';
 import { resolveLanguage, translate } from '../src/i18n';
 import FolderPinPlugin from '../src/main';
 import { createUntitled } from '../src/create';
 import { planMove } from '../src/move';
-import { createApp, FuzzySuggestModal, installDom, Menu, Notice, TFile } from './obsidian';
+import { createApp, FileView, FuzzySuggestModal, installDom, Menu, Notice, TFile } from './obsidian';
 import { MoveFolderModal } from '../src/move-picker';
 import { folderSearchQuery, nativeDragPaths } from '../src/native';
 
@@ -172,8 +172,6 @@ test('child tab sorting persists per parent, appends new folders, and cannot reo
         assert.deepEqual(childOrder(h), ['A/Zeta', 'A/Alpha', 'A/Sub']);
         h.add('A/Added', true); h.view.renderTree();
         assert.deepEqual(childOrder(h), ['A/Zeta', 'A/Alpha', 'A/Sub', 'A/Added']);
-        drag(h, subtab(h, 'A/Zeta'), h.pin('B'));
-        assert.deepEqual(h.plugin.data.pinnedFolders, ['A', 'B', 'C']);
         drag(h, h.pin('B'), subtab(h, 'A/Sub'));
         assert.deepEqual(childOrder(h), ['A/Zeta', 'A/Alpha', 'A/Sub', 'A/Added']);
         const restored = normalizeData(JSON.parse(JSON.stringify(h.plugin.data)));
@@ -354,9 +352,13 @@ test('a missing restored child falls back to its parent and invalid saved order 
 });
 function drag(h: Awaited<ReturnType<typeof harness>>, source: Element, target: Element): void {
     const dataTransfer = { setData() {}, effectAllowed: 'none', dropEffect: 'none' };
+    if (source.classList.contains('fpv-subfolder') && target.classList.contains('fpv-subfolder')) {
+        target.getBoundingClientRect = () => ({ top: 100, left: 100, width: 100, height: 30, right: 200, bottom: 130 } as DOMRect);
+    }
     for (const [element, type] of [[source, 'dragstart'], [target, 'dragover'], [target, 'drop'], [source, 'dragend']] as const) {
         const event = new h.dom.window.Event(type, { bubbles: true, cancelable: true });
         Object.defineProperty(event, 'dataTransfer', { value: dataTransfer });
+        Object.defineProperties(event, { clientX: { value: 101 }, clientY: { value: 101 } });
         element.dispatchEvent(event);
     }
 }
@@ -729,7 +731,7 @@ test('settings definitions search both options and preserve their side effects',
     const h = await harness();
     try {
         const settings = h.plugin.settings[0] as any;
-        assert.deepEqual(settings.getSettingDefinitions().map((item: any) => item.name), ['界面语言', '自动显示当前文件', '显示子文件夹快捷栏', '文件夹布局']);
+        assert.deepEqual(settings.getSettingDefinitions().map((item: any) => item.name), ['界面语言', '自动显示当前文件', '点击笔记路径时在文件区中定位', '显示子文件夹快捷栏', '文件夹布局']);
         settings.setControlValue('language', 'en');
         assert.equal(settings.getControlValue('language'), 'en');
         assert.equal(settings.updates, 1);
@@ -1232,5 +1234,404 @@ test('drag cursor distinguishes same-folder no-op from a valid move and cancella
         h.dom.window.dispatchEvent(new h.dom.window.Event('blur'));
         assert.equal(h.el.querySelector('.fpv-drop-target'), null); assert.equal(h.app.dragManager.draggable, null);
         assert.ok(h.files.has('A/one.md'));
+    } finally { await h.close(); }
+});
+
+function startShortcutDrag(h: Awaited<ReturnType<typeof harness>>, path: string) {
+    const source = subtab(h, path);
+    const result = dragEvent(h, source, 'dragstart', { dataTransfer: { setData() {}, effectAllowed: 'none' } });
+    assert.equal(result.event.defaultPrevented, false);
+    return source;
+}
+function shortcutPoint(h: Awaited<ReturnType<typeof harness>>, button: HTMLElement, position: 'before' | 'after' | 'center') {
+    button.getBoundingClientRect = () => ({ top: 100, left: 100, width: 120, height: 32, right: 220, bottom: 132 } as DOMRect);
+    const vertical = h.plugin.data.layout === 'vertical';
+    return { clientX: vertical ? 160 : position === 'before' ? 101 : position === 'after' ? 219 : 160,
+        clientY: !vertical ? 116 : position === 'before' ? 101 : position === 'after' ? 131 : 116 };
+}
+
+test('2.2.8 guides follow actual ancestors and survive nested inline renaming without becoming tree items', async () => {
+    const h = await harness();
+    try {
+        h.add('A/Sub/Nested/leaf.md'); h.view.renderTree(); h.row('A/Sub').click(); h.row('A/Sub/Nested').click();
+        assert.equal(h.row('A/Sub').querySelectorAll('.fpv-guide').length, 0);
+        assert.equal(h.row('A/Sub/deep.md').querySelectorAll('.fpv-guide').length, 1);
+        assert.equal(h.row('A/Sub/Nested/leaf.md').querySelectorAll('.fpv-guide').length, 2);
+        assert.equal(h.row('A/one.md').querySelectorAll('.fpv-guide').length, 0);
+        assert.equal(h.row('A/Sub/Nested/leaf.md').getAttribute('aria-level'), '3');
+        h.row('A/Sub/Nested/leaf.md').focus(); h.key(h.row('A/Sub/Nested/leaf.md'), 'F2');
+        assert.equal(h.el.querySelectorAll('.fpv-editor-row .fpv-guide').length, 2);
+        h.key(h.el.querySelector('.fpv-input')!, 'Escape');
+        h.row('A/Sub').click(); assert.equal(h.el.querySelectorAll('.fpv-guide').length, 0);
+    } finally { await h.close(); }
+});
+
+test('creation actions lead folder and child menus; third-party callbacks keep the clicked folder and run once', async () => {
+    const h = await harness();
+    try {
+        const calls: string[] = [], targets: string[] = [];
+        h.app.workspace.on('file-menu', (menu, folder, source) => {
+            calls.push(folder.path); assert.equal(source, 'file-explorer-context-menu');
+            menu.addItem((item: any) => item.setTitle('新建绘图文件').setSection('action').onClick(() => targets.push(folder.path)));
+        });
+        for (const target of [h.row('A/Sub'), subtab(h, 'A/Sub')]) {
+            target.dispatchEvent(new h.dom.window.MouseEvent('contextmenu', { bubbles: true }));
+            assert.deepEqual(Menu.last!.items.slice(0, 5).map(item => item.title), ['新建笔记', '新建文件夹', '新建白板', '新建数据库', '新建绘图文件']);
+            Menu.last!.items.find(item => item.title === '新建绘图文件')!.action();
+        }
+        assert.deepEqual(calls, ['A/Sub', 'A/Sub']); assert.deepEqual(targets, ['A/Sub', 'A/Sub']);
+        h.enabledCore.delete('canvas'); h.enabledCore.delete('bases');
+        subtab(h, 'A/Sub').dispatchEvent(new h.dom.window.MouseEvent('contextmenu', { bubbles: true }));
+        assert.deepEqual(Menu.last!.items.slice(0, 3).map(item => item.title), ['新建笔记', '新建文件夹', '新建绘图文件']);
+    } finally { await h.close(); }
+});
+
+test('child shortcut menus target one folder despite unrelated selection, create in a sibling, and rename the current child', async () => {
+    const h = await harness();
+    try {
+        h.add('A/Other', true); h.view.renderTree(); selectPair(h);
+        subtab(h, 'A/Sub').dispatchEvent(new h.dom.window.MouseEvent('contextmenu', { bubbles: true }));
+        assert.equal(Menu.last!.items.some(item => item.title.startsWith('删除所选')), false);
+        Menu.last!.items.find(item => item.title === '移动到…')!.action();
+        const picker = FuzzySuggestModal.last as MoveFolderModal;
+        assert.equal(picker.getItems().some(folder => folder.path === 'A/Sub'), false); picker.close();
+        subtab(h, 'A/Other').click();
+        subtab(h, 'A/Sub').dispatchEvent(new h.dom.window.MouseEvent('contextmenu', { bubbles: true }));
+        Menu.last!.items.find(item => item.title === '新建笔记')!.action(); await settle();
+        assert.ok(h.files.has('A/Sub/未命名.md')); assert.equal(h.plugin.data.activeSubfolderPath, 'A/Sub');
+        subtab(h, 'A/Sub').dispatchEvent(new h.dom.window.MouseEvent('contextmenu', { bubbles: true }));
+        Menu.last!.items.find(item => item.title === '重命名')!.action();
+        const input = h.el.querySelector<HTMLInputElement>('.fpv-input')!;
+        assert.ok(input); input.value = 'Renamed'; h.key(input, 'Enter'); await settle();
+        assert.ok(h.files.has('A/Renamed/deep.md')); assert.ok(subtab(h, 'A/Renamed'));
+    } finally { await h.close(); }
+});
+
+test('child shortcut edges reorder before and after, while the center moves the real folder in both layouts', async () => {
+    for (const layout of ['horizontal', 'vertical']) {
+        const h = await harness({ layout });
+        try {
+            h.add('A/Zeta', true); h.view.renderTree();
+            let source = startShortcutDrag(h, 'A/Zeta'), target = subtab(h, 'A/Sub');
+            let point = shortcutPoint(h, target, 'before');
+            dragEvent(h, target, 'dragover', point); assert.ok(target.classList.contains('fpv-insert-before'));
+            assert.match(h.el.querySelector('.fpv-drag-hint')!.textContent!, /调整/);
+            dragEvent(h, target, 'drop', point); await settle();
+            assert.deepEqual(childOrder(h), ['A/Zeta', 'A/Sub']); assert.deepEqual(h.app.fileManager.renamed, []);
+            source = startShortcutDrag(h, 'A/Zeta'); target = subtab(h, 'A/Sub'); point = shortcutPoint(h, target, 'after');
+            dragEvent(h, target, 'dragover', point); assert.ok(target.classList.contains('fpv-insert-after'));
+            dragEvent(h, target, 'drop', point); await settle();
+            assert.deepEqual(childOrder(h), ['A/Sub', 'A/Zeta']);
+            source = startShortcutDrag(h, 'A/Zeta'); target = subtab(h, 'A/Sub'); point = shortcutPoint(h, target, 'center');
+            dragEvent(h, target, 'dragover', point); assert.ok(target.classList.contains('fpv-drop-target'));
+            dragEvent(h, target, 'drop', point); await settle();
+            assert.ok(h.files.has('A/Sub/Zeta')); assert.deepEqual(h.app.fileManager.renamed, ['A/Sub/Zeta']);
+            assert.deepEqual(h.plugin.data.pinnedFolders, ['A', 'B', 'C']); assert.equal(h.app.dragManager.draggable, null);
+        } finally { await h.close(); }
+    }
+});
+
+test('moving an active child shortcut carries descendants, remaps nested pins, and clears old child state', async () => {
+    const h = await harness({ activeSubfolderPath: 'A/Sub', pinnedFolders: ['A', 'B', 'A/Sub'] });
+    try {
+        const file = h.files.get('A/Sub/deep.md');
+        startShortcutDrag(h, 'A/Sub'); assert.equal(h.app.dragManager.draggable.type, 'folder');
+        dragEvent(h, h.pin('B'), 'drop'); await settle();
+        assert.equal(h.files.get('B/Sub/deep.md'), file); assert.equal(h.files.has('A/Sub'), false);
+        assert.deepEqual(h.plugin.data.pinnedFolders, ['A', 'B', 'B/Sub']);
+        assert.equal(h.plugin.data.activeFolderPath, 'B'); assert.equal(h.plugin.data.activeSubfolderPath, null);
+        assert.equal(h.row('B/Sub').getAttribute('aria-selected'), 'true');
+        assert.deepEqual(h.app.fileManager.renamed, ['B/Sub']); assert.equal(h.app.dragManager.draggable, null);
+        assert.equal(normalizeData(JSON.parse(JSON.stringify(h.plugin.data))).pinnedFolders[2], 'B/Sub');
+    } finally { await h.close(); }
+});
+
+test('child shortcut moves reject cycles and collisions and report same-parent no-ops without writes', async () => {
+    const h = await harness({ zones: { '@A': { expanded: ['A/Sub'], scrollTop: 0 } } });
+    try {
+        h.add('A/Sub/Nested', true); h.add('B/Sub', true); h.view.renderTree();
+        for (const target of [subtab(h, 'A/Sub'), h.row('A/Sub/Nested'), h.pin('B')]) {
+            startShortcutDrag(h, 'A/Sub');
+            assert.equal(dragEvent(h, target, 'dragover').transfer.dropEffect, 'none');
+            dragEvent(h, target, 'drop'); await settle();
+            assert.ok(h.files.has('A/Sub/deep.md')); assert.equal(h.app.dragManager.draggable, null);
+        }
+        startShortcutDrag(h, 'A/Sub');
+        assert.equal(dragEvent(h, h.pin('A'), 'dragover').transfer.dropEffect, 'none');
+        dragEvent(h, h.pin('A'), 'drop'); await settle();
+        assert.deepEqual(h.app.fileManager.renamed, []);
+    } finally { await h.close(); }
+});
+
+test('child shortcut hover previews retain the source node and Escape removes all native and visual state', async () => {
+    const h = await harness({ layout: 'vertical' }); const advance = hoverClock(h);
+    try {
+        const source = startShortcutDrag(h, 'A/Sub');
+        dragEvent(h, h.pin('B'), 'dragover'); advance();
+        assert.ok(source.isConnected); assert.ok(source.classList.contains('fpv-drag-source'));
+        assert.ok(subtab(h, 'B/Deep')); assert.equal(h.plugin.data.activeFolderPath, 'A');
+        h.key(h.dom.window.document.body, 'Escape');
+        assert.equal(h.app.dragManager.draggable, null); assert.ok(subtab(h, 'A/Sub'));
+        assert.equal(h.el.querySelector('.fpv-drag-source, .is-dragging, .fpv-drop-target'), null);
+        assert.equal(h.el.querySelector<HTMLElement>('.fpv-drag-hint')!.hidden, true);
+        assert.deepEqual(h.app.fileManager.renamed, []);
+    } finally { await h.close(); }
+});
+
+test('child shortcuts can move through a parent preview into another child and across FPV panes', async () => {
+    for (const secondPane of [false, true]) {
+        const h = await harness({ layout: 'vertical' }); const advance = hoverClock(h);
+        const leaf = secondPane ? h.app.workspace.getLeftLeaf(true) : null;
+        if (leaf) await leaf.setViewState({ type: 'folder-pin-view' });
+        try {
+            const source = leaf ? leaf.view.contentEl.querySelector('.fpv-subfolder[data-path="A/Sub"]') : subtab(h, 'A/Sub');
+            dragEvent(h, source, 'dragstart', { dataTransfer: { setData() {}, effectAllowed: 'none' } });
+            dragEvent(h, h.pin('B'), 'dragover'); advance();
+            assert.ok(source.isConnected); dragEvent(h, subtab(h, 'B/Deep'), 'drop'); await settle();
+            assert.ok(h.files.has('B/Deep/Sub/deep.md')); assert.equal(h.app.dragManager.draggable, null);
+            assert.equal(h.el.querySelector('.fpv-drag-source'), null);
+            if (leaf) assert.equal(leaf.view.contentEl.querySelector('.is-dragging'), null);
+        } finally {
+            if (leaf) { await leaf.view.onClose(); leaf.view.cleanup.forEach((fn: any) => fn()); }
+            await h.close();
+        }
+    }
+});
+
+test('folder hover expansion inserts descendants without replacing the source, preserves selection and tree keyboard order', async () => {
+    const h = await harness(); const advance = hoverClock(h);
+    try {
+        const source = h.row('A/one.md'); source.click(); await settle(); startDrag(h, 'A/one.md');
+        dragEvent(h, h.row('A/Sub'), 'dragover'); advance();
+        assert.equal(h.row('A/one.md'), source); assert.ok(source.isConnected);
+        assert.ok(h.row('A/Sub/deep.md')); assert.equal(source.getAttribute('aria-selected'), 'true');
+        assert.equal(h.row('A/Sub').getAttribute('aria-expanded'), 'true');
+        h.key(h.dom.window.document.body, 'Escape');
+        h.row('A/Sub').focus(); h.key(h.row('A/Sub'), 'ArrowDown');
+        assert.equal(h.dom.window.document.activeElement, h.row('A/Sub/deep.md'));
+        assert.deepEqual(h.app.fileManager.renamed, []);
+    } finally { await h.close(); }
+});
+
+test('leaving a hovered folder or cancelling a shortcut drag cancels expansion and blocks later stale drops', async () => {
+    const h = await harness(); const advance = hoverClock(h);
+    try {
+        startDrag(h, 'A/one.md'); dragEvent(h, h.row('A/Sub'), 'dragover');
+        dragEvent(h, h.row('A/Sub'), 'dragleave'); advance();
+        assert.equal(h.row('A/Sub/deep.md'), undefined);
+        h.key(h.dom.window.document.body, 'Escape');
+        startShortcutDrag(h, 'A/Sub'); h.dom.window.dispatchEvent(new h.dom.window.Event('blur'));
+        const drop = dragEvent(h, h.pin('B'), 'drop'); await settle();
+        assert.equal(drop.event.defaultPrevented, false); assert.equal(h.app.dragManager.draggable, null);
+        assert.ok(h.files.has('A/Sub/deep.md')); assert.deepEqual(h.app.fileManager.renamed, []);
+    } finally { await h.close(); }
+});
+
+function noteHeader(h: Awaited<ReturnType<typeof harness>>, path: string, doc: Document = h.dom.window.document) {
+    const leaf: any = { app: h.app, type: 'markdown', view: null };
+    const view = new FileView(leaf); leaf.view = view; view.file = h.files.get(path) as TFile;
+    h.app.workspace.leaves.push(leaf);
+    const header = doc.createElement('div'); header.className = 'view-header';
+    const parent = doc.createElement('div'); parent.className = 'view-header-title-parent'; header.append(parent);
+    const native: string[] = [];
+    for (const [index, part] of view.file.parent!.path.split('/').entries()) {
+        const crumb = doc.createElement('span'); crumb.className = 'view-header-breadcrumb';
+        const text = doc.createElement('span'); text.textContent = part; crumb.append(text);
+        crumb.addEventListener('click', () => native.push(view.file!.parent!.path.split('/').slice(0, index + 1).join('/')));
+        parent.append(crumb); const separator = doc.createElement('span'); separator.className = 'view-header-breadcrumb-separator'; separator.textContent = '/'; parent.append(separator);
+    }
+    view.containerEl.prepend(header); doc.body.append(view.containerEl);
+    return { leaf, view, header, parent, native, crumbs: Array.from(parent.querySelectorAll<HTMLElement>('.view-header-breadcrumb')) };
+}
+
+test('header routing defaults on, persists its switch, and restores valid temporary browsing without adding pins', async () => {
+    assert.equal(normalizeData(null).redirectBreadcrumbs, true);
+    const data = normalizeData({ pinnedFolders: ['A'], activeFolderPath: null, browseFolderPath: 'Other/Sub', redirectBreadcrumbs: false,
+        zones: { '@Other/Sub': { expanded: ['Other/Sub/Deep'], scrollTop: 47 } } });
+    assert.equal(data.redirectBreadcrumbs, false); assert.equal(data.activeFolderPath, null);
+    assert.equal(browsingPath(data), 'Other/Sub'); assert.equal(getZone(data).scrollTop, 47);
+    assert.deepEqual(normalizeData({ browseFolderPath: '../invalid' }).browseFolderPath, null);
+    remapData(data, 'Other', 'Renamed'); assert.equal(browsingPath(data), 'Renamed/Sub');
+    removePath(data, 'Renamed'); assert.equal(data.browseFolderPath, null);
+    const h = await harness();
+    try {
+        const settings = h.plugin.settings[0] as any;
+        assert.equal(settings.getControlValue('redirectBreadcrumbs'), true);
+        settings.setControlValue('redirectBreadcrumbs', false); h.plugin.flushSave(); await settle();
+        assert.equal(normalizeData((h.plugin as any).saved).redirectBreadcrumbs, false);
+        settings.setControlValue('redirectBreadcrumbs', true);
+        assert.equal(settings.getControlValue('redirectBreadcrumbs'), true);
+    } finally { await h.close(); }
+});
+
+test('header clicks locate the clicked ancestor in FPV, reveal the panel, and preserve the open note', async () => {
+    const h = await harness();
+    try {
+        h.add('A/Sub/Deep/note.md'); const note = h.files.get('A/Sub/Deep/note.md') as TFile;
+        h.app.workspace.active = note; const header = noteHeader(h, note.path);
+        const revealed: unknown[] = []; h.app.workspace.revealLeaf = async leaf => { revealed.push(leaf); };
+        header.crumbs[1].firstElementChild!.dispatchEvent(new h.dom.window.MouseEvent('click', { bubbles: true, cancelable: true }));
+        await settle();
+        assert.deepEqual(header.native, []); assert.equal(browsingPath(h.plugin.data), 'A/Sub');
+        assert.equal(h.plugin.data.activeFolderPath, 'A'); assert.equal(h.plugin.data.activeSubfolderPath, 'A/Sub');
+        assert.ok(h.row(note.path)); assert.equal(h.app.workspace.active, note); assert.equal(h.app.workspace.opened.length, 0);
+        assert.equal(revealed.length, 1);
+        header.crumbs[0].click(); await settle(); assert.equal(browsingPath(h.plugin.data), 'A');
+        assert.equal(h.plugin.data.browseFolderPath, null); assert.deepEqual(h.plugin.data.pinnedFolders, ['A', 'B', 'C']);
+    } finally { await h.close(); }
+});
+
+test('deep and unpinned header folders browse temporarily, with correct creation, search, rename state and return to pins', async () => {
+    const h = await harness();
+    try {
+        h.add('A/Sub/Deep/note.md'); h.add('Outside/Sub/note.md');
+        for (const path of ['A/Sub/Deep/note.md', 'Outside/Sub/note.md']) {
+            const header = noteHeader(h, path); h.app.workspace.active = header.view.file;
+            header.crumbs.at(-1)!.click(); await settle();
+            assert.equal(browsingPath(h.plugin.data), header.view.file!.parent!.path);
+            assert.ok(h.row(path)); assert.deepEqual(header.native, []);
+        }
+        assert.equal(h.plugin.data.activeFolderPath, null); assert.equal(h.plugin.data.browseFolderPath, 'Outside/Sub');
+        await h.plugin.setPinned('AlreadyGone', false); assert.equal(h.plugin.data.browseFolderPath, 'Outside/Sub');
+        assert.equal(h.el.querySelector('.fpv-pin.is-active'), null);
+        assert.match(h.tool(5).getAttribute('aria-label')!, /Outside\/Sub/);
+        h.tool(0).click(); await settle(); assert.ok(h.files.has('Outside/Sub/未命名.md'));
+        assert.deepEqual(h.plugin.data.pinnedFolders, ['A', 'B', 'C']);
+        await h.app.fileManager.renameFile(h.files.get('Outside')!, 'Renamed');
+        assert.equal(browsingPath(h.plugin.data), 'Renamed/Sub'); assert.ok(h.row('Renamed/Sub/note.md'));
+        h.pin('B').click(); assert.equal(h.plugin.data.browseFolderPath, null); assert.ok(h.row('B/other.md'));
+    } finally { await h.close(); }
+});
+
+test('header routing disabled or unloaded leaves native clicks untouched; re-enabling uses existing dynamic headers', async () => {
+    const h = await harness();
+    try {
+        const header = noteHeader(h, 'A/Sub/deep.md'); const settings = h.plugin.settings[0] as any;
+        settings.setControlValue('redirectBreadcrumbs', false); header.crumbs[1].click();
+        assert.deepEqual(header.native, ['A/Sub']); assert.equal(browsingPath(h.plugin.data), 'A');
+        settings.setControlValue('redirectBreadcrumbs', true); header.crumbs[1].click(); await settle();
+        assert.deepEqual(header.native, ['A/Sub']); assert.equal(browsingPath(h.plugin.data), 'A/Sub');
+        h.plugin.onunload(); header.crumbs[1].click(); assert.deepEqual(header.native, ['A/Sub', 'A/Sub']);
+    } finally { await h.close(); }
+});
+
+test('header routing uses the owning inactive note instead of the active file, including duplicate folder names', async () => {
+    const h = await harness();
+    try {
+        h.add('Other/Sub/note.md'); const header = noteHeader(h, 'Other/Sub/note.md');
+        h.app.workspace.active = h.files.get('A/Sub/deep.md') as TFile;
+        header.crumbs[1].click(); await settle();
+        assert.equal(browsingPath(h.plugin.data), 'Other/Sub'); assert.ok(h.row('Other/Sub/note.md'));
+        assert.equal(h.app.workspace.active.path, 'A/Sub/deep.md'); assert.deepEqual(header.native, []);
+    } finally { await h.close(); }
+});
+
+test('modified clicks, separators, note titles, foreign and stale headers keep native behavior', async () => {
+    const h = await harness();
+    try {
+        const header = noteHeader(h, 'A/Sub/deep.md');
+        for (const extra of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }, { altKey: true }, { button: 1 }])
+            header.crumbs[1].dispatchEvent(new h.dom.window.MouseEvent('click', { bubbles: true, cancelable: true, ...extra }));
+        assert.equal(header.native.length, 5); assert.equal(browsingPath(h.plugin.data), 'A');
+        const stale = header.crumbs[1]; stale.textContent = 'stale'; stale.click();
+        assert.equal(header.native.length, 6); assert.equal(browsingPath(h.plugin.data), 'A');
+        header.parent.querySelector('.view-header-breadcrumb-separator')!.dispatchEvent(new h.dom.window.MouseEvent('click', { bubbles: true }));
+        const fake = header.header.cloneNode(true) as HTMLElement; h.el.append(fake); fake.querySelector<HTMLElement>('.view-header-breadcrumb')!.click();
+        assert.equal(browsingPath(h.plugin.data), 'A');
+    } finally { await h.close(); }
+});
+
+test('pop-out header documents are attached once, work across realms, and detach when their window closes', async () => {
+    const h = await harness(); const popout = new JSDOM('<body></body>');
+    try {
+        const header = noteHeader(h, 'A/Sub/deep.md', popout.window.document);
+        h.app.workspace.trigger('window-open', {}, popout.window); h.app.workspace.trigger('window-open', {}, popout.window);
+        header.crumbs[1].click(); await settle(); assert.deepEqual(header.native, []); assert.equal(browsingPath(h.plugin.data), 'A/Sub');
+        h.app.workspace.trigger('window-close', {}, popout.window); header.crumbs[1].click(); assert.deepEqual(header.native, ['A/Sub']);
+    } finally { popout.window.close(); await h.close(); }
+});
+
+test('header navigation can create a missing FPV pane and only the newest pending request changes location', async () => {
+    const h = await harness();
+    try {
+        await h.view.onClose(); (h.view as any).cleanup.forEach((fn: any) => fn());
+        h.app.workspace.leaves = h.app.workspace.leaves.filter(leaf => leaf.view !== h.view);
+        const header = noteHeader(h, 'A/Sub/deep.md'); const gate = deferred();
+        const getLeft = h.app.workspace.getLeftLeaf;
+        h.app.workspace.getLeftLeaf = (split: boolean) => {
+            const leaf = getLeft(split); const setState = leaf.setViewState;
+            leaf.setViewState = async (state: any) => { await gate.promise; await setState(state); }; return leaf;
+        };
+        header.crumbs[0].click(); header.crumbs[1].click(); gate.resolve(); await settle(); await settle();
+        assert.equal(browsingPath(h.plugin.data), 'A/Sub'); assert.equal(h.app.workspace.opened.length, 0);
+        assert.equal(h.plugin.views().length, 1);
+        for (const view of h.plugin.views()) { await view.onClose(); (view as any).cleanup.forEach((fn: any) => fn()); }
+    } finally { await h.close(); }
+});
+
+test('failed plugin navigation falls back to the native folder action and reports failure', async () => {
+    const h = await harness();
+    try {
+        const native: string[] = [];
+        h.app.internalPlugins.getEnabledPluginById = (id: string) => id === 'file-explorer' ? { revealInFolder: (folder: any) => native.push(folder.path) } : null;
+        h.view.browseFolder = () => false;
+        const header = noteHeader(h, 'A/Sub/deep.md'); header.crumbs[1].click(); await settle();
+        assert.deepEqual(native, ['A/Sub']); assert.match(Notice.messages.at(-1)!, /操作失败/);
+        assert.equal(browsingPath(h.plugin.data), 'A');
+    } finally { await h.close(); }
+});
+
+test('temporary folders survive restart and disabled subfolder shortcuts, and deletion falls back to a usable region', async () => {
+    const h = await harness({ showSubfolderBar: false });
+    try {
+        assert.equal(h.view.browseFolder(h.files.get('A/Sub') as any), true);
+        assert.equal(h.plugin.data.browseFolderPath, 'A/Sub'); assert.ok(h.row('A/Sub/deep.md'));
+        const saved = normalizeData(JSON.parse(JSON.stringify(h.plugin.data)));
+        assert.equal(browsingPath(saved), 'A/Sub'); assert.equal(saved.showSubfolderBar, false);
+        await h.app.fileManager.trashFile(h.files.get('A/Sub')!);
+        assert.equal(h.plugin.data.browseFolderPath, null); assert.ok(h.row('A/one.md'));
+    } finally { await h.close(); }
+});
+
+test('a restored deferred FPV leaf is loaded before header navigation without creating a second pane', async () => {
+    const h = await harness();
+    try {
+        const leaf = h.view.leaf as any; const original = h.view;
+        await original.onClose(); (original as any).cleanup.forEach((fn: any) => fn());
+        leaf.view = { containerEl: original.containerEl }; let loads = 0;
+        leaf.loadIfDeferred = async () => { loads++; leaf.view = original; await original.onOpen(); };
+        const header = noteHeader(h, 'A/Sub/deep.md'); header.crumbs[1].click(); await settle(); await settle();
+        assert.equal(loads, 1); assert.equal(h.plugin.views().length, 1);
+        assert.equal(browsingPath(h.plugin.data), 'A/Sub'); assert.deepEqual(header.native, []);
+    } finally { await h.close(); }
+});
+
+test('switching routing off while a pane is loading preserves the existing location and uses the native fallback', async () => {
+    const h = await harness();
+    try {
+        await h.view.onClose(); (h.view as any).cleanup.forEach((fn: any) => fn());
+        h.app.workspace.leaves = h.app.workspace.leaves.filter(leaf => leaf.view !== h.view);
+        const native: string[] = [], gate = deferred(); const getLeft = h.app.workspace.getLeftLeaf;
+        h.app.internalPlugins.getEnabledPluginById = (id: string) => id === 'file-explorer' ? { revealInFolder: (folder: any) => native.push(folder.path) } : null;
+        h.app.workspace.getLeftLeaf = split => {
+            const leaf = getLeft(split), setState = leaf.setViewState;
+            leaf.setViewState = async (state: any) => { await gate.promise; await setState(state); }; return leaf;
+        };
+        const header = noteHeader(h, 'A/Sub/deep.md'); header.crumbs[1].click();
+        (h.plugin.settings[0] as any).setControlValue('redirectBreadcrumbs', false);
+        gate.resolve(); await settle(); await settle();
+        assert.equal(browsingPath(h.plugin.data), 'A'); assert.deepEqual(native, ['A/Sub']);
+        for (const view of h.plugin.views()) { await view.onClose(); (view as any).cleanup.forEach((fn: any) => fn()); }
+    } finally { await h.close(); }
+});
+
+test('breadcrumb-shaped HTML inside note content never intercepts a body click', async () => {
+    const h = await harness();
+    try {
+        const header = noteHeader(h, 'A/Sub/deep.md');
+        const fake = header.header.cloneNode(true) as HTMLElement; header.view.contentEl.append(fake);
+        let bodyClicks = 0; fake.addEventListener('click', () => bodyClicks++);
+        fake.querySelector<HTMLElement>('.view-header-breadcrumb')!.click();
+        assert.equal(bodyClicks, 1); assert.equal(browsingPath(h.plugin.data), 'A');
     } finally { await h.close(); }
 });

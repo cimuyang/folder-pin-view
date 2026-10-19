@@ -1,44 +1,63 @@
 # Folder Pin View
 
-固定常用文件夹，快速切换目录、拖动整理笔记，让 Obsidian 文件管理更顺手。
+固定常用文件夹，在 Obsidian 中快速切换目录、浏览笔记和拖动整理文件。
 
-Pin your favorite folders, switch directories quickly, and organize notes with drag and drop in Obsidian.
+Pin favorite folders, browse notes, and organize files with drag and drop in Obsidian.
 
-**2.2.7** · Obsidian **1.13.0+** · [MIT](LICENSE)
+**2.2.8** · Obsidian **1.13.0+** · [MIT](LICENSE)
 
-![Folder Pin View — 横竖双视图与文件管理 / Two layouts and file management](assets/folder-pin-view-overview.png)
+![Folder Pin View — 横竖双视图 / Horizontal and vertical layouts](assets/folder-pin-view-overview.png)
 
 ## 功能 / Features
 
 | 中文 | English |
 | --- | --- |
-| **固定与切换**：固定常用文件夹，快速浏览母目录和直接子目录，两级入口均可拖动排序。 | **Pin and navigate:** Keep favorite folders close, switch to direct subfolders, and reorder shortcuts. |
-| **横竖双视图**：横版两排或竖版两列；竖版独立滚动、高度可调。 | **Two layouts:** Horizontal rows or vertical columns, with independent scrolling and a resizable folder area. |
-| **拖动与批量管理**：拖动移动笔记，多选后批量打开、移动、删除，移动前检查冲突。 | **Drag and batch actions:** Move notes by dragging, or open, move, and delete selections with conflict checks. |
-| **目录内容搜索**：在当前文件夹及下级目录中搜索笔记内容。 | **Folder content search:** Search notes within the selected folder and its descendants. |
-| **原生操作**：Ctrl/Cmd 或中键打开新标签页；拖到编辑器生成链接，拖到白板添加卡片。 | **Native workflows:** Open new tabs with Ctrl/Cmd or middle-click; drop notes into editors for links or Canvas for cards. |
-| **浏览状态记忆**：六种排序、可选自动定位、独立展开与滚动状态，中英双语与主题适配。 | **Remember your view:** Six sort modes, optional auto-reveal, saved expansion and scroll, bilingual UI, and theme support. |
+| **固定与布局**：母目录、子目录快速切换；支持横版两排、竖版两列及高度调整。 | **Pin and navigate:** Switch between folders and subfolders in horizontal rows or resizable vertical columns. |
+| **清晰层级**：统一缩进和细线，适配主题与显示缩放；记忆排序、展开和滚动位置。 | **Clear hierarchy:** Consistent thin guides across themes and display scales; saved sorting, expansion, and scroll. |
+| **拖动与批量操作**：移动笔记和整个文件夹，支持直接拖动子目录入口；多选后批量打开、移动、删除。 | **Drag and batch actions:** Move notes and entire folders, including from subfolder shortcuts; open, move, or delete selections. |
+| **顶部路径定位**：默认在文件区中定位笔记顶部的文件夹路径；未固定目录临时浏览，可关闭此功能。 | **Header path navigation:** Browse header folder paths in this panel by default, including unpinned folders; optional in settings. |
+| **右键创建与扩展**：新建笔记、文件夹优先，接入白板、数据库及第三方文件菜单。 | **Creation and integrations:** Notes and folders lead the menu, followed by Canvas, Bases, and third-party file actions. |
+| **搜索与原生操作**：搜索当前目录内容；Ctrl/Cmd 或中键新标签页打开，拖到编辑器或白板。 | **Search and native workflows:** Search folder contents, open new tabs with Ctrl/Cmd or middle-click, and drag into editors or Canvas. |
 
 ## 安装与更新 / Install and update
 
 从 [Releases](https://github.com/cimuyang/folder-pin-view/releases) 下载并解压安装包，将 `main.js`、`manifest.json`、`styles.css` 放入笔记库的 `.obsidian/plugins/folder-pin-view/`，然后启用插件。
 
-Download and extract the package from [Releases](https://github.com/cimuyang/folder-pin-view/releases). Copy `main.js`, `manifest.json`, and `styles.css` into `.obsidian/plugins/folder-pin-view/` in your vault, then enable the plugin.
+Download a package from [Releases](https://github.com/cimuyang/folder-pin-view/releases). Extract the three files into your vault's `.obsidian/plugins/folder-pin-view/` directory, then enable the plugin.
 
-更新时先停用插件，替换上述三个文件，**保留 `data.json`**，再启用。  
+更新时先停用插件，替换这三个文件，**保留 `data.json`**，再启用。
+
 To update, disable the plugin, replace the three files, **keep `data.json`**, then enable it again.
 
 ## 使用 / Usage
 
-1. 右键文件夹选择“固定文件夹”；点击母文件夹显示其完整内容，点击子文件夹仅浏览对应目录。两级入口均可拖动排序。  
-   Right-click a folder and choose **Pin folder**. Select a parent to browse all its contents or a child to browse that folder. Drag shortcuts to reorder them.
-2. 在“设置 → 文件区 → 文件夹布局”切换横版、竖版；也可运行“切换文件夹布局”命令。竖版分隔线可拖动调整，双击复位。  
-   Choose a layout in the plugin settings or run **Toggle folder layout**. Drag the vertical layout's separator to resize; double-click to reset.
-3. 右键进入“多选模式”，点击选择，Shift 连选；右键批量操作，Esc 退出。点击放大镜搜索当前目录，在查询括号内输入关键词。  
-   Enter **Select multiple items** from the context menu; click to select or Shift-click a range. Right-click for batch actions; Escape exits. Click the magnifier to search the current folder and type inside the query parentheses.
+1. 右键文件夹选择“固定文件夹”。点击母目录浏览完整内容，点击子目录切换范围；在插件设置中切换横竖布局。  
+   Right-click a folder to pin it. Select a parent or child to browse its contents; choose a layout in the plugin settings.
+2. 拖动母目录入口调整顺序。子目录入口拖到同栏按钮边缘为排序，拖到文件夹中央为移入；插入线和目标高亮区分两种操作，Esc 取消。  
+   Drag parent shortcuts to reorder. Drag child shortcuts to an edge to reorder or a folder's center to move. Insertion lines and highlights distinguish the actions; Escape cancels.
+3. 普通点击笔记顶部的文件夹路径，在文件区中定位，当前笔记保持打开；关闭“点击笔记路径时在文件区中定位”可恢复原生行为。  
+   Plain-click a header folder path to locate it here without changing the note. Disable **Locate header paths in Folder Pin View** to restore native behavior.
+4. 右键开启多选模式，Shift 连选后执行批量操作；点击放大镜搜索当前目录及其子目录。  
+   Enter selection mode from the context menu, use Shift for ranges, and apply batch actions. The magnifier searches the current folder and its descendants.
 
-目录搜索需启用“搜索”核心插件；白板、数据库菜单取决于对应核心插件。  
-Folder search requires the Search core plugin. Canvas and Bases menus require their respective core plugins.
+目录搜索需启用“搜索”核心插件；白板、数据库及第三方菜单取决于对应插件。
+
+Folder search requires the Search core plugin. Canvas, Bases, and third-party actions depend on their respective plugins.
+
+## 2.2.8 更新 / What's new in 2.2.8
+
+- **层级细线**：统一缩进、线宽和像素对齐，行内重命名保持相同层级。  
+  **Thin hierarchy guides:** Consistent indentation, width, and pixel alignment, including inline renaming.
+- **顶部路径定位**：默认开启，支持临时浏览未固定目录、显示隐藏面板及加载休眠面板；关闭后恢复原生点击。  
+  **Header path navigation:** On by default, with temporary unpinned browsing, hidden/deferred pane handling, and native restoration when disabled.
+- **右键菜单**：创建功能前置，保留原生及第三方扩展；子目录入口支持新建、重命名、移动和删除。  
+  **Context menus:** Creation actions first, native and third-party integrations retained, and folder actions available on child shortcuts.
+- **文件夹拖动**：子目录入口可直接移动整个文件夹；支持边缘排序、中央移入、悬停预览／展开和边缘滚动。  
+  **Folder dragging:** Move entire folders from child shortcuts, with edge sorting, center drops, hover previews/expansion, and auto-scroll.
+- **布局与状态**：支持横竖布局、独立滚动和高度调整；完善移动后定位、跨面板拖放及取消清理。  
+  **Layout and state:** Horizontal/vertical layouts, independent scrolling, and resizing, with improved destination reveal and drag cleanup across panes.
+
+更早版本见 [发布记录 / Earlier releases](https://github.com/cimuyang/folder-pin-view/releases)。
 
 ## 开发与验证 / Development and validation
 
@@ -51,80 +70,16 @@ npm test
 npm run build
 ```
 
-`npm run dev` 监听源码变化。可选浏览器检查：`node tests/browser-check.mjs`，需要 Playwright 和 Chromium；可设置 `FPV_PLAYWRIGHT_MODULE`、`FPV_BROWSER_EXECUTABLE` 使用已有安装。  
-`npm run dev` watches source changes. Optional browser QA: `node tests/browser-check.mjs` requires Playwright and Chromium; use `FPV_PLAYWRIGHT_MODULE` and `FPV_BROWSER_EXECUTABLE` for existing installations.
+`npm run dev` 监听源码变化。可选浏览器检查：`node tests/browser-check.mjs`，需要 Playwright 和 Chromium；可用 `FPV_PLAYWRIGHT_MODULE`、`FPV_BROWSER_EXECUTABLE` 指定已有安装。
 
-类型检查、92 项回归测试、11 组浏览器检查及构建通过。浏览器预览使用演示数据；原生 Obsidian 桌面和手机触控仍待实测。  
-Type checking, 92 regression tests, 11 browser checks, and the build pass. Browser previews use demo data; native Obsidian desktop and mobile touch validation is still pending.
+`npm run dev` watches source changes. Optional browser QA: `node tests/browser-check.mjs` requires Playwright and Chromium; the two environment variables above can select existing installations.
+
+2.2.8 已通过类型检查、115 项回归测试、25 组浏览器检查和构建。浏览器使用演示数据；真实 Obsidian 桌面、手机和具体第三方插件仍需实测。
+
+Version 2.2.8 passed type checking, 115 regression tests, 25 browser checks, and the build. Browser checks use demo data; native Obsidian desktop/mobile and individual third-party integrations still need runtime testing.
 
 ## 隐私 / Privacy
 
-无网络请求，无遥测。设置仅保存在当前笔记库的插件目录 `data.json` 中。  
-No network requests or telemetry. Settings are stored only in the plugin's `data.json` within the current vault.
+插件无网络请求、无遥测。设置仅保存在当前笔记库的插件目录 `data.json` 中。
 
-## 更新记录 / Changelog
-
-历史条目整理自 [GitHub 发布说明 / GitHub Releases](https://github.com/cimuyang/folder-pin-view/releases)。
-
-### 2.2.7 · 待发布 / Unreleased
-
-- 新增竖版双列布局、独立滚动和高度调整；支持设置及命令切换，保留浏览状态。  
-  Added vertical columns with separate scrolling, a resizable folder area, and layout switching that retains browsing state.
-- 增强拖动移动：悬停预览子目录、边缘滚动、跨面板拖入及取消清理；精简栏目说明。  
-  Improved moves with hover previews, edge scrolling, cross-pane drops, and cancellation cleanup; removed column captions.
-
-### [2.2.6](https://github.com/cimuyang/folder-pin-view/releases/tag/2.2.6) · 2026-10-02
-
-- 新增原生新标签页操作、独立多选模式、右键菜单扩展及编辑器／白板拖放。  
-  Introduced native tab gestures, a dedicated selection mode, context-menu integrations, and editor/Canvas drops.
-- 新增当前目录内容搜索，优化窄侧栏六按钮工具栏。  
-  Added scoped content search and refined the six-button toolbar for narrow sidebars.
-
-### [2.2.5](https://github.com/cimuyang/folder-pin-view/releases/tag/2.2.5) · 2026-09-30
-
-- 新增可排序的子目录快捷栏，分别记忆母目录和子目录的浏览状态。  
-  Added reorderable subfolder shortcuts with separate browsing state for parent and child folders.
-- 修复右键批量移动，加入目标目录搜索，完善多窗口与异步操作同步。  
-  Fixed batch context-menu moves, added destination search, and improved synchronization across panes and pending operations.
-
-### [2.2.4](https://github.com/cimuyang/folder-pin-view/releases/tag/2.2.4) · 2026-09-25
-
-- 新增文件、文件夹及多选项目的拖动移动，检查重名和目录循环，沿用链接更新。  
-  Added drag moves for files, folders, and selections, with collision and cycle checks plus link-aware movement.
-- 最低版本调整为 Obsidian 1.13.0；统一官方依赖源并完善构建检查。  
-  Required Obsidian 1.13.0 and standardized dependency sources and build verification.
-
-### [2.2.3](https://github.com/cimuyang/folder-pin-view/releases/tag/2.2.3) · 2026-09-25
-
-- 修复重复删除，完善多选删除与父子项目去重。  
-  Fixed repeated deletion and improved selection deletion without processing descendants twice.
-- 改进新笔记标题编辑、中文输入法、弹出窗口和设置兼容性。  
-  Refined note-title editing, Chinese input, pop-out windows, and settings compatibility.
-
-### [2.2.2](https://github.com/cimuyang/folder-pin-view/releases/tag/2.2.2) · 2026-09-25
-
-- 优化新建与命名：即时打开笔记、侧栏命名文件夹、定位新项目；避免并发重名和异步抢焦点。  
-  Streamlined creation with immediate note opening, inline folder naming, item reveal, duplicate-name protection, and focus-safe completion.
-
-### [2.2.1](https://github.com/cimuyang/folder-pin-view/releases/tag/2.2.1) · 2026-09-24
-
-- 修复标签可见性和滚动复位；统一工具栏，加入六种排序、自动定位及独立浏览状态。  
-  Fixed tab visibility and scroll resets; unified tools and added six sorting options, auto-reveal, and per-folder state.
-- 完善双语界面、行内编辑、配置迁移及原生重命名／删除行为。  
-  Improved localization, inline editing, settings migration, and native rename/delete handling.
-
-### [2.2.0](https://github.com/cimuyang/folder-pin-view/releases/tag/2.2.0) · 2026-09-01
-
-未附更新说明。 / No release notes were provided.
-
-### [2.1.0](https://github.com/cimuyang/folder-pin-view/releases/tag/2.1.0) · 2026-09-01
-
-未附更新说明。 / No release notes were provided.
-
-### [2.0.0](https://github.com/cimuyang/folder-pin-view/releases/tag/2.0.0) · 2026-09-01
-
-未附更新说明。 / No release notes were provided.
-
-### [1.1.0](https://github.com/cimuyang/folder-pin-view/releases/tag/1.1.0) · 2026-09-01
-
-未附更新说明。 / No release notes were provided.
+The plugin makes no network requests and collects no telemetry. Settings stay in the plugin's `data.json` within the current vault.

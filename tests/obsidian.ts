@@ -62,11 +62,12 @@ export class TFile extends TAbstractFile {
 }
 export class TFolder extends TAbstractFile { children: TAbstractFile[] = []; isRoot() { return this.path === '/'; } }
 export class ItemView {
-    app: any; contentEl: HTMLElement;
+    app: any; contentEl: HTMLElement; containerEl: HTMLElement;
     cleanup: (() => void)[] = [];
     constructor(public leaf: any) {
         this.app = leaf.app;
         const container = document.createElement('div');
+        this.containerEl = container;
         container.className = 'workspace-leaf-content';
         container.dataset.type = 'folder-pin-view';
         this.contentEl = document.createElement('div'); this.contentEl.className = 'view-content';
@@ -77,6 +78,7 @@ export class ItemView {
         this.cleanup.push(() => el.removeEventListener(type, callback, options));
     }
 }
+export class FileView extends ItemView { file: TFile | null = null; }
 export class Plugin {
     saved: any = null; savedSnapshots: any[] = []; events: any[] = []; settings: any[] = [];
     constructor(public app: any, public manifest: any = {}) {}
@@ -101,6 +103,8 @@ export class Setting {
 }
 class MenuItem {
     title = ''; checked = false; action: () => any = () => {};
+    section = '';
+    setSection(value: string) { this.section = value; return this; }
     setTitle(value: string) { this.title = value; return this; }
     setIcon(_icon: string) { return this; }
     setWarning(_value: boolean) { return this; }
@@ -159,11 +163,13 @@ export function createApp() {
         return file;
     }
     const workspace = Object.assign(new Events(), {
+        containerEl: typeof document === 'undefined' ? null : document.body,
         factories: new Map<string, any>(), leaves: [] as any[], active: null as TFile | null,
         opened: [] as { file: TFile; mode: any; options: any }[],
         titleFocus: [] as any[], layoutCallback: () => {},
         getActiveFile: () => workspace.active,
         getLeavesOfType: (type: string) => workspace.leaves.filter(leaf => leaf.type === type),
+        iterateAllLeaves: (callback: (leaf: any) => void) => workspace.leaves.forEach(callback),
         onLayoutReady: (cb: () => void) => { workspace.layoutCallback = cb; },
         revealLeaf: async (_leaf: any) => {},
         getLeaf: (mode: any) => ({ setEphemeralState: (state: any) => {
@@ -180,7 +186,7 @@ export function createApp() {
             workspace.trigger('file-open', file);
         } }),
         getLeftLeaf: (_split: boolean) => {
-            const leaf: any = { app, type: '', view: null, setViewState: async (state: any) => {
+            const leaf: any = { app, type: '', view: null, loadIfDeferred: async () => {}, setViewState: async (state: any) => {
                 leaf.type = state.type; leaf.view = workspace.factories.get(state.type)(leaf); await leaf.view.onOpen();
             } };
             workspace.leaves.push(leaf); return leaf;

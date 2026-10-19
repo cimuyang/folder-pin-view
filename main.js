@@ -23,7 +23,7 @@ __export(main_exports, {
   default: () => FolderPinPlugin
 });
 module.exports = __toCommonJS(main_exports);
-var import_obsidian5 = require("obsidian");
+var import_obsidian6 = require("obsidian");
 
 // src/model.ts
 var SORT_ORDERS = ["name-asc", "name-desc", "mtime-desc", "mtime-asc", "ctime-desc", "ctime-asc"];
@@ -32,10 +32,11 @@ var paths = (v) => Array.isArray(v) ? [...new Set(v.filter((p) => typeof p === "
 var zoneKey = (path) => "@" + (path != null ? path : "");
 var containsPath = (folder, path) => !folder || path === folder || path.startsWith(folder + "/");
 function normalizeData(raw) {
-  var _a, _b;
+  var _a, _b, _c;
   const input = record(raw);
   const pins = paths(input.pinnedFolders);
-  const active = typeof input.activeFolderPath === "string" && pins.includes(input.activeFolderPath) ? input.activeFolderPath : (_a = pins[0]) != null ? _a : null;
+  const browseFolder = (_a = paths([input.browseFolderPath])[0]) != null ? _a : null;
+  const active = typeof input.activeFolderPath === "string" && pins.includes(input.activeFolderPath) ? input.activeFolderPath : browseFolder && input.activeFolderPath === null ? null : (_b = pins[0]) != null ? _b : null;
   const sortOrder = SORT_ORDERS.includes(input.sortOrder) ? input.sortOrder : input.sortOrder === "desc" ? "name-desc" : "name-asc";
   const data = {
     version: 5,
@@ -49,26 +50,28 @@ function normalizeData(raw) {
     subfolderOrders: /* @__PURE__ */ Object.create(null),
     language: input.language === "zh" || input.language === "en" ? input.language : "auto",
     autoReveal: input.autoReveal === true,
-    zones: /* @__PURE__ */ Object.create(null)
+    zones: /* @__PURE__ */ Object.create(null),
+    redirectBreadcrumbs: input.redirectBreadcrumbs !== false,
+    browseFolderPath: browseFolder
   };
   const subfolder = paths([input.activeSubfolderPath])[0];
   if (data.showSubfolderBar && active && subfolder && directChild(active, subfolder)) data.activeSubfolderPath = subfolder;
   for (const parent of pins) {
     data.subfolderOrders[zoneKey(parent)] = paths(record(input.subfolderOrders)[zoneKey(parent)]).filter((p) => directChild(parent, p));
   }
-  const savedRoots = Object.keys(record(input.zones)).filter((k) => k.startsWith("@")).map((k) => k.slice(1)).filter((p) => paths([p]).length && pins.some((parent) => containsPath(parent, p)));
-  for (const path of [null, .../* @__PURE__ */ new Set([...pins, ...savedRoots])]) {
+  const savedRoots = Object.keys(record(input.zones)).filter((k) => k.startsWith("@")).map((k) => k.slice(1)).filter((p) => paths([p]).length && (pins.some((parent) => containsPath(parent, p)) || !!browseFolder && containsPath(browseFolder, p)));
+  for (const path of [null, .../* @__PURE__ */ new Set([...pins, ...browseFolder ? [browseFolder] : [], ...savedRoots])]) {
     const saved = record(record(input.zones)[zoneKey(path)]);
     data.zones[zoneKey(path)] = {
-      expanded: paths((_b = saved.expanded) != null ? _b : input.expandedFolders).filter((p) => containsPath(path, p) && p !== path),
+      expanded: paths((_c = saved.expanded) != null ? _c : input.expandedFolders).filter((p) => containsPath(path, p) && p !== path),
       scrollTop: typeof saved.scrollTop === "number" && Number.isFinite(saved.scrollTop) ? Math.max(0, saved.scrollTop) : 0
     };
   }
   return data;
 }
 function browsingPath(data) {
-  var _a;
-  return data.showSubfolderBar ? (_a = data.activeSubfolderPath) != null ? _a : data.activeFolderPath : data.activeFolderPath;
+  var _a, _b;
+  return (_b = data.browseFolderPath) != null ? _b : data.showSubfolderBar ? (_a = data.activeSubfolderPath) != null ? _a : data.activeFolderPath : data.activeFolderPath;
 }
 function directChild(parent, path) {
   return path.startsWith(parent + "/") && !path.slice(parent.length + 1).includes("/");
@@ -99,6 +102,7 @@ function remapData(data, oldPath, newPath) {
   data.pinnedFolders = [...new Set(data.pinnedFolders.map(remap))];
   if (data.activeFolderPath) data.activeFolderPath = remap(data.activeFolderPath);
   if (data.activeSubfolderPath) data.activeSubfolderPath = remap(data.activeSubfolderPath);
+  if (data.browseFolderPath) data.browseFolderPath = remap(data.browseFolderPath);
   const orders = /* @__PURE__ */ Object.create(null);
   for (const [key, order] of Object.entries(data.subfolderOrders)) {
     const parent = remap(key.slice(1));
@@ -115,6 +119,7 @@ function remapData(data, oldPath, newPath) {
 }
 function removePath(data, path) {
   var _a, _b;
+  if (data.browseFolderPath && containsPath(path, data.browseFolderPath)) data.browseFolderPath = null;
   const oldIndex = data.pinnedFolders.indexOf((_a = data.activeFolderPath) != null ? _a : "");
   data.pinnedFolders = data.pinnedFolders.filter((p) => !containsPath(path, p));
   if (data.activeFolderPath && containsPath(path, data.activeFolderPath))
@@ -157,6 +162,9 @@ function revealScroll(scroll, viewport, start, width) {
 
 // src/i18n.ts
 var en = {
+  redirectBreadcrumbs: "Locate header paths in Folder Pin View",
+  redirectBreadcrumbsDesc: "Click a note header folder path to browse it here. Unpinned folders are shown temporarily. Turn off to use the native file explorer.",
+  unpinnedLocation: "Browsing an unpinned folder",
   layout: "Folder layout",
   layoutDesc: "Arrange folder shortcuts in horizontal rows or two vertical columns above the note list.",
   horizontal: "Horizontal rows",
@@ -175,10 +183,14 @@ var en = {
   openSelected: "Open selected files in new tabs",
   subfolders: "Subfolders",
   showSubfolderBar: "Show subfolder shortcuts",
-  showSubfolderBarDesc: "Show draggable shortcuts for direct subfolders. Click the parent folder to return to its full contents.",
+  showSubfolderBarDesc: "Show direct subfolder shortcuts. Drag to an edge to reorder, or onto a folder to move. Click the parent to return to its full contents.",
   moveSelected: "Move selected items",
   chooseFolder: "Choose a destination folder",
   moveProgress: "Items moved",
+  moveItem: "Move to",
+  moveTo: "Move to",
+  sameFolder: "Already in this folder",
+  reorderFolders: "Reorder subfolder shortcuts",
   title: "Folder Pin View",
   newNote: "New note",
   newFolder: "New folder",
@@ -220,6 +232,9 @@ var en = {
   "ctime-asc": "Created time (old to new)"
 };
 var zh = {
+  redirectBreadcrumbs: "\u70B9\u51FB\u7B14\u8BB0\u8DEF\u5F84\u65F6\u5728\u6587\u4EF6\u533A\u4E2D\u5B9A\u4F4D",
+  redirectBreadcrumbsDesc: "\u70B9\u51FB\u7B14\u8BB0\u9876\u90E8\u7684\u6587\u4EF6\u5939\u8DEF\u5F84\uFF0C\u5728\u6587\u4EF6\u533A\u4E2D\u6D4F\u89C8\u3002\u672A\u56FA\u5B9A\u76EE\u5F55\u4E34\u65F6\u663E\u793A\uFF1B\u5173\u95ED\u540E\u4F7F\u7528\u539F\u751F\u6587\u4EF6\u5217\u8868\u3002",
+  unpinnedLocation: "\u5F53\u524D\u76EE\u5F55\u672A\u56FA\u5B9A",
   layout: "\u6587\u4EF6\u5939\u5E03\u5C40",
   layoutDesc: "\u5C06\u6587\u4EF6\u5939\u5FEB\u6377\u5165\u53E3\u6392\u5217\u4E3A\u6A2A\u5411\u4E24\u6392\uFF0C\u6216\u7B14\u8BB0\u5217\u8868\u4E0A\u65B9\u7684\u7AD6\u5411\u4E24\u5217\u3002",
   horizontal: "\u6A2A\u7248\uFF08\u4E24\u6392\uFF09",
@@ -238,10 +253,14 @@ var zh = {
   openSelected: "\u5728\u65B0\u6807\u7B7E\u9875\u6253\u5F00\u6240\u9009\u6587\u4EF6",
   subfolders: "\u5B50\u6587\u4EF6\u5939\u5207\u6362",
   showSubfolderBar: "\u663E\u793A\u5B50\u6587\u4EF6\u5939\u5FEB\u6377\u680F",
-  showSubfolderBarDesc: "\u663E\u793A\u53EF\u62D6\u52A8\u6392\u5E8F\u7684\u76F4\u63A5\u5B50\u6587\u4EF6\u5939\u5165\u53E3\u3002\u70B9\u51FB\u6BCD\u6587\u4EF6\u5939\uFF0C\u8FD4\u56DE\u5176\u5B8C\u6574\u5185\u5BB9\u3002",
+  showSubfolderBarDesc: "\u663E\u793A\u76F4\u63A5\u5B50\u6587\u4EF6\u5939\u5165\u53E3\u3002\u62D6\u5230\u5165\u53E3\u8FB9\u7F18\u8C03\u6574\u987A\u5E8F\uFF0C\u62D6\u5230\u6587\u4EF6\u5939\u4E2D\u592E\u79FB\u5165\u3002\u70B9\u51FB\u6BCD\u6587\u4EF6\u5939\u8FD4\u56DE\u5176\u5B8C\u6574\u5185\u5BB9\u3002",
   moveSelected: "\u79FB\u52A8\u6240\u9009\u9879\u76EE",
   chooseFolder: "\u9009\u62E9\u76EE\u6807\u6587\u4EF6\u5939",
   moveProgress: "\u5DF2\u79FB\u52A8\u9879\u76EE",
+  moveItem: "\u79FB\u52A8\u5230",
+  moveTo: "\u79FB\u52A8\u5230",
+  sameFolder: "\u5DF2\u5728\u6B64\u6587\u4EF6\u5939\u4E2D",
+  reorderFolders: "\u8C03\u6574\u5B50\u6587\u4EF6\u5939\u987A\u5E8F",
   title: "\u6587\u4EF6\u533A",
   newNote: "\u65B0\u5EFA\u7B14\u8BB0",
   newFolder: "\u65B0\u5EFA\u6587\u4EF6\u5939",
@@ -362,6 +381,18 @@ var MoveFolderModal = class extends import_obsidian2.FuzzySuggestModal {
 // src/native.ts
 var import_obsidian3 = require("obsidian");
 var FILE_MENU_SOURCE = "file-explorer-context-menu";
+function revealNativeFolder(app, folder) {
+  var _a;
+  if (app.vault.getAbstractFileByPath(folder.path) !== folder) return false;
+  const explorer = (_a = app.internalPlugins) == null ? void 0 : _a.getEnabledPluginById("file-explorer");
+  if (typeof (explorer == null ? void 0 : explorer.revealInFolder) !== "function") return false;
+  try {
+    explorer.revealInFolder(folder);
+    return true;
+  } catch (e) {
+    return false;
+  }
+}
 function nativeDragPaths(app) {
   var _a;
   const payload = (_a = app.dragManager) == null ? void 0 : _a.draggable;
@@ -415,6 +446,7 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     this.plugin = plugin;
     this.resizeState = null;
     this.hoverParent = null;
+    this.hoverFolder = null;
     this.dragPreviewParent = null;
     this.dragScroll = null;
     this.subfolderSignature = "";
@@ -435,11 +467,16 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     this.endNativeDrag = null;
     this.editor = null;
     this.creationId = 0;
+    this.navigationId = 0;
     this.openingPath = null;
     this.deletingPaths = /* @__PURE__ */ new Set();
     this.closed = false;
     this.lastLanguage = "";
     this.t = (key) => this.plugin.t(key);
+    this.onResolutionChange = () => {
+      this.watchResolution();
+      this.refreshGuides();
+    };
   }
   get data() {
     return this.plugin.data;
@@ -477,6 +514,7 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     this.selectionDone = this.selectionBar.createEl("button", { attr: { type: "button" } });
     this.selectionDone.addEventListener("click", () => this.toggleSelectionMode(false));
     this.tree = this.contentEl.createDiv({ cls: "fpv-tree", attr: { role: "tree", tabindex: "0" } });
+    this.dragHint = this.contentEl.createDiv({ cls: "fpv-drag-hint", attr: { hidden: "", role: "status", "aria-live": "polite" } });
     this.containerLabels = [];
     for (const [container, key] of [[this.toolbar, "title"], [this.pinBar, "regions"], [this.subfolderBar, "subfolders"], [this.tree, "files"]]) {
       const id = `fpv-label-${++nextLabelId}`;
@@ -489,6 +527,13 @@ var FolderPinView = class extends import_obsidian4.ItemView {
       this.plugin.persist();
     });
     this.registerDomEvent(this.tree, "keydown", (event) => this.onTreeKey(event));
+    this.registerDomEvent(this.tree, "dragover", (event) => {
+      this.scrollDuringDrag(this.tree, event);
+      if (!event.target.closest(".fpv-folder")) this.cancelFolderHover();
+    });
+    this.registerDomEvent(this.tree, "dragleave", (event) => {
+      if (!event.relatedTarget || !this.tree.contains(event.relatedTarget)) this.stopDragScroll();
+    });
     this.registerDomEvent(this.tree, "contextmenu", (event) => {
       if (event.target === this.tree || event.target.closest(".fpv-empty")) {
         event.preventDefault();
@@ -524,24 +569,30 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     this.registerDomEvent(this.contentEl.doc, "dragend", () => this.clearFileDrag());
     this.registerDomEvent(this.contentEl.doc, "drop", () => this.clearFileDrag());
     this.registerDomEvent(this.contentEl.doc, "keydown", (event) => {
-      if (event.key === "Escape" && (this.fileDrag || this.dragPreviewParent)) this.clearFileDrag();
+      if (event.key === "Escape") this.clearFileDrag();
     });
     this.registerDomEvent(this.contentEl.win, "blur", () => this.clearFileDrag());
+    this.registerDomEvent(this.contentEl.win, "resize", () => this.refreshGuides());
+    this.watchResolution();
     this.localize();
     if (this.data.autoReveal) this.revealActive();
   }
   async onClose() {
+    var _a;
     this.creationId++;
     this.captureScroll();
     this.closed = true;
     this.finishResize(false);
     this.clearFileDrag();
     if (this.frame !== void 0) this.contentEl.win.cancelAnimationFrame(this.frame);
+    if (this.guideFrame !== void 0) this.contentEl.win.cancelAnimationFrame(this.guideFrame);
+    (_a = this.resolutionQuery) == null ? void 0 : _a.removeEventListener("change", this.onResolutionChange);
     this.cancelEditor();
     this.plugin.flushSave();
   }
   onResize() {
     this.schedulePinReveal();
+    this.refreshGuides();
   }
   localize() {
     if (!this.tree) return;
@@ -561,6 +612,7 @@ var FolderPinView = class extends import_obsidian4.ItemView {
       return;
     }
     this.validateSubfolder();
+    if (this.data.browseFolderPath && !(this.app.vault.getAbstractFileByPath(this.data.browseFolderPath) instanceof import_obsidian4.TFolder)) this.data.browseFolderPath = null;
     if (this.renderedZone !== zoneKey(browsingPath(this.data)) && !((_a = this.editor) == null ? void 0 : _a.busy)) {
       this.creationId++;
       this.cancelEditor();
@@ -574,6 +626,7 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     this.clearFileDrag();
     this.applyLayout();
     this.schedulePinReveal();
+    this.refreshGuides();
   }
   applyLayout() {
     const vertical = this.data.layout === "vertical";
@@ -807,6 +860,7 @@ var FolderPinView = class extends import_obsidian4.ItemView {
         button.addEventListener("drop", (event) => {
           var _a2;
           if (this.moveDragPaths()) return;
+          if (!this.dragPath) return;
           event.preventDefault();
           const from = this.data.pinnedFolders.indexOf((_a2 = this.dragPath) != null ? _a2 : "");
           const to = this.data.pinnedFolders.indexOf(path);
@@ -846,6 +900,7 @@ var FolderPinView = class extends import_obsidian4.ItemView {
   }
   renderSubfolders() {
     var _a, _b, _c, _d;
+    this.childEmpty.setText(this.t(this.data.browseFolderPath && !this.data.activeFolderPath ? "unpinnedLocation" : "noSubfolders"));
     const parent = (_a = this.dragPreviewParent) != null ? _a : this.data.activeFolderPath;
     const folder = parent ? this.app.vault.getAbstractFileByPath(parent) : null;
     const children = folder instanceof import_obsidian4.TFolder ? folder.children.filter((file) => file instanceof import_obsidian4.TFolder) : [];
@@ -860,7 +915,14 @@ var FolderPinView = class extends import_obsidian4.ItemView {
       const scrollTop = sameParent ? this.subfolderBar.scrollTop : 0;
       const hadFocus = this.subfolderBar.contains(this.contentEl.doc.activeElement);
       const focusedTab = hadFocus && sameParent ? this.contentEl.doc.activeElement.dataset.path : null;
-      this.subfolderBar.empty();
+      const source = this.subfolderDrag && this.fileDrag ? this.subfolderBar.querySelector(".is-dragging") : null;
+      for (const child of Array.from(this.subfolderBar.children)) if (child !== source) child.remove();
+      if (source) {
+        source.addClass("fpv-drag-source");
+        source.removeClass("is-active");
+        source.setAttribute("aria-hidden", "true");
+        source.tabIndex = -1;
+      }
       this.subfolderBar.dataset.parent = parent != null ? parent : "";
       this.subfolderSignature = signature;
       if (this.data.showSubfolderBar && parent) for (const path of order) {
@@ -871,6 +933,12 @@ var FolderPinView = class extends import_obsidian4.ItemView {
         });
         (0, import_obsidian4.setTooltip)(button, path);
         button.addEventListener("click", () => this.selectSubfolder(path));
+        button.addEventListener("contextmenu", (event) => {
+          event.preventDefault();
+          event.stopPropagation();
+          const folder2 = this.app.vault.getAbstractFileByPath(path);
+          if (folder2 instanceof import_obsidian4.TFolder) this.fileMenu(folder2, false).showAtMouseEvent(event);
+        });
         button.addEventListener("keydown", (event) => {
           var _a2, _b2, _c2;
           let index = order.indexOf(path);
@@ -895,43 +963,40 @@ var FolderPinView = class extends import_obsidian4.ItemView {
           (_c2 = this.subfolderBar.querySelector(".is-active")) == null ? void 0 : _c2.focus({ preventScroll: true });
         });
         button.addEventListener("dragstart", (event) => {
-          var _a2;
-          if (this.editor || this.moving) {
+          if (this.editor || this.moving || !event.dataTransfer) {
             event.preventDefault();
             return;
           }
           this.clearFileDrag();
-          this.dragPath = null;
           this.subfolderDrag = { parent, path };
-          button.addClass("is-dragging");
-          (_a2 = event.dataTransfer) == null ? void 0 : _a2.setData("text/plain", path);
-          if (event.dataTransfer) event.dataTransfer.effectAllowed = "move";
+          this.beginFileDrag(event, [path], [button]);
         });
-        button.addEventListener("dragend", () => {
-          this.stopDragScroll();
-          this.subfolderDrag = null;
-          this.subfolderBar.querySelectorAll(".is-dragging, .drag-over").forEach((el) => el.classList.remove("is-dragging", "drag-over"));
-        });
+        button.addEventListener("dragend", () => this.clearFileDrag());
         button.addEventListener("dragover", (event) => {
-          var _a2;
-          if (!this.moveDragPaths() && ((_a2 = this.subfolderDrag) == null ? void 0 : _a2.parent) === parent && this.subfolderDrag.path !== path) {
-            event.preventDefault();
-            button.addClass("drag-over");
-          }
-        });
-        button.addEventListener("dragleave", () => button.removeClass("drag-over"));
-        button.addEventListener("drop", (event) => {
-          if (this.moveDragPaths()) return;
-          const source = this.subfolderDrag;
-          this.subfolderDrag = null;
-          button.removeClass("drag-over");
-          if (!source || source.parent !== parent || source.path === path) return;
+          const edge = this.subfolderDropEdge(event, button, parent, path);
+          button.removeClass("fpv-insert-before", "fpv-insert-after");
+          if (!edge) return;
           event.preventDefault();
-          const from = order.indexOf(source.path), to = order.indexOf(path);
-          if (from < 0 || to < 0) return;
-          const next = [...order];
-          const [moved] = next.splice(from, 1);
-          next.splice(to, 0, moved);
+          event.stopImmediatePropagation();
+          this.cancelDragHover();
+          this.cancelFolderHover();
+          button.removeClass("fpv-drop-target", "fpv-drop-invalid");
+          button.addClass(`fpv-insert-${edge}`);
+          if (event.dataTransfer) event.dataTransfer.dropEffect = "move";
+          this.showDragHint(event, this.t("reorderFolders"));
+          this.scrollDuringDrag(this.subfolderBar, event);
+        });
+        button.addEventListener("drop", (event) => {
+          const edge = this.subfolderDropEdge(event, button, parent, path);
+          if (!edge) return;
+          const source2 = this.subfolderDragSource();
+          event.preventDefault();
+          event.stopImmediatePropagation();
+          const next = order.filter((entry) => entry !== source2.path);
+          const to = next.indexOf(path);
+          if (to < 0 || !order.includes(source2.path)) return;
+          next.splice(to + (edge === "after" ? 1 : 0), 0, source2.path);
+          this.plugin.views().forEach((view) => view.clearFileDrag());
           this.data.subfolderOrders[zoneKey(parent)] = next;
           this.plugin.persist();
           this.plugin.views().forEach((view) => view.renderPins());
@@ -940,10 +1005,10 @@ var FolderPinView = class extends import_obsidian4.ItemView {
       }
       this.subfolderBar.scrollLeft = scroll;
       this.subfolderBar.scrollTop = scrollTop;
-      if (hadFocus) (_d = (_c = Array.from(this.subfolderBar.querySelectorAll(".fpv-pin")).find((button) => button.dataset.path === (focusedTab != null ? focusedTab : this.data.activeSubfolderPath))) != null ? _c : this.activePin()) == null ? void 0 : _d.focus({ preventScroll: true });
+      if (hadFocus && !source) (_d = (_c = Array.from(this.subfolderBar.querySelectorAll(".fpv-pin")).find((button) => button.dataset.path === (focusedTab != null ? focusedTab : this.data.activeSubfolderPath))) != null ? _c : this.activePin()) == null ? void 0 : _d.focus({ preventScroll: true });
     }
-    this.subfolderBar.hidden = !this.data.showSubfolderBar || !order.length;
-    this.subfolderBar.querySelectorAll(".fpv-pin").forEach((button, index) => {
+    this.subfolderBar.hidden = !this.data.showSubfolderBar || !order.length && !this.subfolderBar.querySelector(".fpv-drag-source");
+    this.subfolderBar.querySelectorAll(".fpv-pin:not(.fpv-drag-source)").forEach((button, index) => {
       const active = button.dataset.path === this.data.activeSubfolderPath;
       button.toggleClass("is-active", active);
       button.setAttribute("aria-selected", String(active));
@@ -954,9 +1019,11 @@ var FolderPinView = class extends import_obsidian4.ItemView {
   selectSubfolder(path) {
     var _a;
     if (((_a = this.editor) == null ? void 0 : _a.busy) || this.moving || !this.data.showSubfolderBar || !this.data.activeFolderPath || !directChild(this.data.activeFolderPath, path) || !(this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian4.TFolder)) return;
+    this.plugin.views().forEach((view) => view.navigationId++);
     this.creationId++;
     this.captureScroll();
     this.cancelEditor();
+    this.data.browseFolderPath = null;
     this.data.activeSubfolderPath = path;
     this.focusedPath = null;
     this.selectedPaths.clear();
@@ -1010,9 +1077,11 @@ var FolderPinView = class extends import_obsidian4.ItemView {
   selectRegion(path) {
     var _a;
     if (((_a = this.editor) == null ? void 0 : _a.busy) || !this.data.pinnedFolders.includes(path)) return;
+    this.plugin.views().forEach((view) => view.navigationId++);
     this.creationId++;
     this.captureScroll();
     this.cancelEditor();
+    this.data.browseFolderPath = null;
     this.data.activeFolderPath = path;
     this.data.activeSubfolderPath = null;
     this.focusedPath = null;
@@ -1021,6 +1090,42 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     this.selectionAnchor = null;
     this.plugin.persist();
     this.plugin.refreshViews();
+  }
+  canBrowseFolder() {
+    var _a;
+    return !!this.tree && !this.closed && !this.moving && !((_a = this.editor) == null ? void 0 : _a.busy);
+  }
+  browseFolder(folder) {
+    var _a;
+    if (!this.canBrowseFolder() || this.app.vault.getAbstractFileByPath(folder.path) !== folder) return false;
+    const path = folder.isRoot() ? null : folder.path;
+    const parent = path ? this.data.pinnedFolders.includes(path) ? path : (_a = revealZone(this.data.pinnedFolders, this.data.activeFolderPath, path)) != null ? _a : null : null;
+    this.plugin.views().forEach((view) => {
+      view.captureScroll();
+      view.creationId++;
+      view.navigationId++;
+      view.cancelEditor();
+      view.clearFileDrag();
+      view.focusedPath = null;
+      view.selectedPaths.clear();
+      view.selectionAnchor = null;
+      view.selectionMode = false;
+    });
+    this.data.activeFolderPath = parent;
+    this.data.activeSubfolderPath = path && parent && path !== parent && this.data.showSubfolderBar ? parent + "/" + path.slice(parent.length + 1).split("/")[0] : null;
+    this.data.browseFolderPath = path !== parent && path !== this.data.activeSubfolderPath ? path : null;
+    const active = this.app.workspace.getActiveFile();
+    if (active && containsPath(path, active.path)) {
+      const zone = getZone(this.data);
+      zone.expanded = [.../* @__PURE__ */ new Set([...zone.expanded, ...ancestorPaths(active.path, path)])];
+      this.focusedPath = active.path;
+    }
+    this.plugin.persist();
+    this.plugin.refreshViews();
+    const row = this.focusedPath ? this.rows.get(this.focusedPath) : null;
+    if (row) this.revealRow(row);
+    this.schedulePinReveal();
+    return true;
   }
   captureScroll() {
     if (!this.tree || this.renderedZone === null) return;
@@ -1040,28 +1145,7 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     this.visible = [];
     this.renderedZone = zoneKey(browsingPath(this.data));
     const root = this.rootFolder();
-    if (root) {
-      const expanded = new Set(getZone(this.data).expanded);
-      const compare = comparator(this.data.sortOrder, this.plugin.language === "zh" ? "zh-CN" : "en");
-      const sortInfo = (file) => ({
-        name: file.name,
-        folder: file instanceof import_obsidian4.TFolder,
-        mtime: file instanceof import_obsidian4.TFile ? file.stat.mtime : 0,
-        ctime: file instanceof import_obsidian4.TFile ? file.stat.ctime : 0
-      });
-      const stack = [];
-      const pushChildren = (folder, depth) => {
-        const sorted = [...folder.children].sort((a, b) => compare(sortInfo(a), sortInfo(b)));
-        for (let index = sorted.length - 1; index >= 0; index--)
-          stack.push({ file: sorted[index], depth, index, count: sorted.length });
-      };
-      pushChildren(root, 0);
-      while (stack.length) {
-        const { file, depth, index, count } = stack.pop();
-        this.drawRow(file, depth, index, count, expanded.has(file.path));
-        if (file instanceof import_obsidian4.TFolder && expanded.has(file.path)) pushChildren(file, depth + 1);
-      }
-    }
+    if (root) this.drawChildren(root, 0, new Set(getZone(this.data).expanded));
     if (!this.visible.length) this.tree.createDiv({ cls: "fpv-empty", text: root ? this.t("empty") : this.t("missing") });
     const visiblePaths = new Set(this.visible.map((file) => file.path));
     this.selectedPaths = new Set([...this.selectedPaths].filter((path) => visiblePaths.has(path)));
@@ -1077,6 +1161,28 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     this.updateTabStops();
     if (hadFocus) this.focusRow(this.focusedPath, false);
     this.updateToolbar();
+    this.refreshGuides();
+  }
+  drawChildren(root, depth, expanded) {
+    const compare = comparator(this.data.sortOrder, this.plugin.language === "zh" ? "zh-CN" : "en");
+    const sortInfo = (file) => ({
+      name: file.name,
+      folder: file instanceof import_obsidian4.TFolder,
+      mtime: file instanceof import_obsidian4.TFile ? file.stat.mtime : 0,
+      ctime: file instanceof import_obsidian4.TFile ? file.stat.ctime : 0
+    });
+    const stack = [];
+    const pushChildren = (folder, level) => {
+      const sorted = [...folder.children].sort((a, b) => compare(sortInfo(a), sortInfo(b)));
+      for (let index = sorted.length - 1; index >= 0; index--)
+        stack.push({ file: sorted[index], depth: level, index, count: sorted.length });
+    };
+    pushChildren(root, depth);
+    while (stack.length) {
+      const { file, depth: level, index, count } = stack.pop();
+      this.drawRow(file, level, index, count, expanded.has(file.path));
+      if (file instanceof import_obsidian4.TFolder && expanded.has(file.path)) pushChildren(file, level + 1);
+    }
   }
   drawRow(file, depth, index, count, expanded) {
     const folder = file instanceof import_obsidian4.TFolder;
@@ -1093,6 +1199,7 @@ var FolderPinView = class extends import_obsidian4.ItemView {
       }
     });
     row.style.setProperty("--fpv-depth", String(depth));
+    this.drawGuides(row, depth);
     const arrow = row.createSpan({ cls: "fpv-arrow", attr: { "aria-hidden": "true" } });
     if (folder) {
       (0, import_obsidian4.setIcon)(arrow, "chevron-right");
@@ -1114,23 +1221,10 @@ var FolderPinView = class extends import_obsidian4.ItemView {
         event.preventDefault();
         return;
       }
-      this.dragPath = null;
-      this.subfolderDrag = null;
-      this.fileDrag = this.selectedPaths.has(file.path) ? [...this.selectedPaths] : [file.path];
-      event.dataTransfer.setData("application/x-folder-pin-view", file.path);
-      event.dataTransfer.effectAllowed = "move";
-      const files = this.fileDrag.map((path) => this.app.vault.getAbstractFileByPath(path)).filter((entry) => entry !== null);
-      const elements = this.fileDrag.map((path) => this.rows.get(path)).filter((el) => !!el);
-      try {
-        this.endNativeDrag = startNativeDrag(this.app, event, files, elements);
-      } catch (error) {
-        this.clearFileDrag();
-        event.preventDefault();
-        this.reportError(error);
-        return;
-      }
-      if (!this.endNativeDrag) new import_obsidian4.Notice(this.t("nativeDragUnavailable"));
-      elements.forEach((el) => el.addClass("is-dragging"));
+      this.clearFileDrag();
+      const paths2 = this.selectedPaths.has(file.path) ? [...this.selectedPaths] : [file.path];
+      const elements = paths2.map((path) => this.rows.get(path)).filter((el) => !!el);
+      this.beginFileDrag(event, paths2, elements);
     });
     row.addEventListener("dragend", () => this.clearFileDrag());
     if (folder) this.attachMoveTarget(row, () => this.app.vault.getAbstractFileByPath(file.path));
@@ -1183,29 +1277,146 @@ var FolderPinView = class extends import_obsidian4.ItemView {
       this.fileMenu(file).showAtMouseEvent(event);
     });
   }
-  clearFileDrag() {
+  drawGuides(row, depth) {
+    for (let level = 0; level < depth; level++) {
+      const guide = row.createSpan({ cls: "fpv-guide", attr: { "aria-hidden": "true" } });
+      guide.style.setProperty("--fpv-guide-level", String(level));
+    }
+  }
+  watchResolution() {
     var _a;
+    (_a = this.resolutionQuery) == null ? void 0 : _a.removeEventListener("change", this.onResolutionChange);
+    if (typeof this.contentEl.win.matchMedia !== "function") return;
+    this.resolutionQuery = this.contentEl.win.matchMedia(`(resolution: ${this.contentEl.win.devicePixelRatio}dppx)`);
+    this.resolutionQuery.addEventListener("change", this.onResolutionChange);
+  }
+  refreshGuides() {
+    if (this.closed || !this.tree) return;
+    if (this.guideFrame !== void 0) this.contentEl.win.cancelAnimationFrame(this.guideFrame);
+    this.guideFrame = this.contentEl.win.requestAnimationFrame(() => {
+      this.guideFrame = void 0;
+      const guides = this.tree.querySelectorAll(".fpv-guide");
+      if (!guides.length) return;
+      const first = this.tree.querySelector('.fpv-row[aria-level="1"]');
+      const nested = this.tree.querySelector('.fpv-row[aria-level="2"]');
+      const visible = this.tree.querySelector(".fpv-row:not([hidden]), .fpv-editor-row");
+      if (!first || !visible || !visible.getBoundingClientRect().width) return;
+      const win = this.contentEl.win;
+      const padding = parseFloat(win.getComputedStyle(first).paddingLeft);
+      const indent = nested ? parseFloat(win.getComputedStyle(nested).paddingLeft) - padding : 20;
+      if (!Number.isFinite(padding) || !Number.isFinite(indent)) return;
+      const ratio = win.devicePixelRatio || 1, origin = visible.getBoundingClientRect().left;
+      this.tree.style.setProperty("--fpv-guide-width", `${1 / ratio}px`);
+      for (const guide of Array.from(guides)) {
+        const level = Number(guide.style.getPropertyValue("--fpv-guide-level"));
+        guide.style.left = `${Math.round((origin + padding + 7 + level * indent) * ratio) / ratio - origin}px`;
+      }
+    });
+  }
+  beginFileDrag(event, paths2, elements) {
+    if (!event.dataTransfer) return;
+    this.fileDrag = paths2;
+    event.dataTransfer.setData("application/x-folder-pin-view", paths2[0]);
+    event.dataTransfer.effectAllowed = "move";
+    const files = paths2.map((path) => this.app.vault.getAbstractFileByPath(path)).filter((entry) => entry !== null);
+    try {
+      this.endNativeDrag = startNativeDrag(this.app, event, files, elements);
+    } catch (error) {
+      this.clearFileDrag();
+      event.preventDefault();
+      this.reportError(error);
+      return;
+    }
+    if (!this.endNativeDrag) new import_obsidian4.Notice(this.t("nativeDragUnavailable"));
+    elements.forEach((el) => el.addClass("is-dragging"));
+  }
+  subfolderDragSource() {
+    var _a, _b;
+    return (_b = (_a = this.plugin.views().find((view) => view.subfolderDrag && view.fileDrag)) == null ? void 0 : _a.subfolderDrag) != null ? _b : null;
+  }
+  subfolderDropEdge(event, button, parent, path) {
+    const source = this.subfolderDragSource();
+    if (!source || source.parent !== parent || source.path === path) return null;
+    const rect = button.getBoundingClientRect();
+    const vertical = this.data.layout === "vertical";
+    const size = vertical ? rect.height : rect.width;
+    if (size <= 0) return null;
+    const position = vertical ? event.clientY - rect.top : event.clientX - rect.left;
+    const edge = Math.min(vertical ? 8 : 20, size * 0.25);
+    return position < edge ? "before" : position > size - edge ? "after" : null;
+  }
+  showDragHint(event, text) {
+    if (this.dragHint.textContent !== text) this.dragHint.setText(text);
+    this.dragHint.hidden = false;
+    this.dragHint.style.left = `${Math.max(8, Math.min(event.clientX + 14, this.contentEl.win.innerWidth - this.dragHint.offsetWidth - 8))}px`;
+    this.dragHint.style.top = `${Math.max(8, Math.min(event.clientY + 18, this.contentEl.win.innerHeight - this.dragHint.offsetHeight - 8))}px`;
+  }
+  clearFileDrag() {
+    var _a, _b;
     this.cancelDragHover();
+    this.cancelFolderHover();
     this.stopDragScroll();
     (_a = this.endNativeDrag) == null ? void 0 : _a.call(this);
     this.endNativeDrag = null;
     this.fileDrag = null;
-    this.contentEl.querySelectorAll(".fpv-drop-target, .fpv-drop-invalid, .fpv-row.is-dragging").forEach((el) => el.classList.remove("fpv-drop-target", "fpv-drop-invalid", "is-dragging"));
+    this.subfolderDrag = null;
+    this.dragPath = null;
+    if (this.dragHint) this.dragHint.hidden = true;
+    this.contentEl.querySelectorAll(".fpv-drop-target, .fpv-drop-invalid, .is-dragging, .fpv-insert-before, .fpv-insert-after, .drag-over").forEach((el) => el.classList.remove("fpv-drop-target", "fpv-drop-invalid", "is-dragging", "fpv-insert-before", "fpv-insert-after", "drag-over"));
+    const retainedSource = (_b = this.subfolderBar) == null ? void 0 : _b.querySelector(".fpv-drag-source");
+    if (retainedSource) {
+      retainedSource.remove();
+      this.subfolderSignature = "";
+    }
     if (this.dragPreviewParent !== null) {
       this.dragPreviewParent = null;
       this.pinBar.querySelectorAll(".is-drag-preview").forEach((el) => el.classList.remove("is-drag-preview"));
       if (!this.closed) this.renderSubfolders();
-    }
+    } else if (retainedSource && !this.closed) this.renderSubfolders();
   }
   moveDragPaths() {
     var _a;
-    if (this.closed || this.moving || this.editor || this.dragPath || this.subfolderDrag) return null;
+    if (this.closed || this.moving || this.editor || this.dragPath) return null;
     return (_a = this.fileDrag) != null ? _a : nativeDragPaths(this.app);
   }
   cancelDragHover() {
     if (this.hoverTimer !== void 0) this.contentEl.win.clearTimeout(this.hoverTimer);
     this.hoverTimer = void 0;
     this.hoverParent = null;
+  }
+  cancelFolderHover() {
+    if (this.folderHoverTimer !== void 0) this.contentEl.win.clearTimeout(this.folderHoverTimer);
+    this.folderHoverTimer = void 0;
+    this.hoverFolder = null;
+  }
+  previewFolder(folder) {
+    if (this.hoverFolder === folder.path) return;
+    this.cancelFolderHover();
+    const row = this.rows.get(folder.path);
+    if (!row || row.getAttribute("aria-expanded") === "true") return;
+    this.hoverFolder = folder.path;
+    this.folderHoverTimer = this.contentEl.win.setTimeout(() => {
+      this.folderHoverTimer = void 0;
+      this.hoverFolder = null;
+      const paths2 = this.moveDragPaths();
+      if (!paths2 || this.rows.get(folder.path) !== row) return;
+      const plan = planMove(this.app.vault, paths2, folder);
+      if (plan.error || !plan.moves.length) return;
+      const zone = getZone(this.data);
+      zone.expanded = [.../* @__PURE__ */ new Set([...zone.expanded, folder.path])];
+      const next = row.nextSibling, previousLength = this.visible.length;
+      this.drawChildren(folder, Number(row.style.getPropertyValue("--fpv-depth")) + 1, new Set(zone.expanded));
+      for (const file of this.visible.slice(previousLength)) this.tree.insertBefore(this.rows.get(file.path), next);
+      const byPath = new Map(this.visible.map((file) => [file.path, file]));
+      this.visible = Array.from(this.tree.querySelectorAll(".fpv-row")).map((el) => byPath.get(el.dataset.path));
+      row.setAttribute("aria-expanded", "true");
+      this.updateHighlight();
+      this.updateSelection();
+      this.updateTabStops();
+      this.updateToolbar();
+      this.refreshGuides();
+      this.plugin.persist();
+    }, 550);
   }
   previewParent(path) {
     var _a;
@@ -1238,7 +1449,7 @@ var FolderPinView = class extends import_obsidian4.ItemView {
       this.dragScrollFrame = void 0;
       const state = this.dragScroll;
       if (!state || this.closed) return;
-      const vertical = this.data.layout === "vertical";
+      const vertical = state.bar === this.tree || this.data.layout === "vertical";
       const rect = state.bar.getBoundingClientRect();
       const position = vertical ? state.y : state.x;
       const start = vertical ? rect.top : rect.left;
@@ -1264,14 +1475,18 @@ var FolderPinView = class extends import_obsidian4.ItemView {
       element.toggleClass("fpv-drop-target", !!plan && !plan.error && plan.moves.length > 0);
       element.toggleClass("fpv-drop-invalid", !plan || !!plan.error);
       if (event.dataTransfer) event.dataTransfer.dropEffect = plan && !plan.error && plan.moves.length ? "move" : "none";
+      this.showDragHint(event, !plan ? this.t("missing") : plan.error ? this.t(plan.error) : !plan.moves.length ? this.t("sameFolder") : `${this.t("moveTo")}: ${target.path}`);
       if (parentPath) this.previewParent(parentPath);
+      if (element.classList.contains("fpv-row") && target instanceof import_obsidian4.TFolder && plan && !plan.error && plan.moves.length) this.previewFolder(target);
       const bar = element.closest(".fpv-bar");
-      if (bar) this.scrollDuringDrag(bar, event);
+      this.scrollDuringDrag(bar != null ? bar : this.tree, event);
     });
     element.addEventListener("dragleave", (event) => {
       if (event.relatedTarget && element.contains(event.relatedTarget)) return;
       if (this.hoverParent === parentPath) this.cancelDragHover();
-      element.removeClass("fpv-drop-target", "fpv-drop-invalid");
+      if (this.hoverFolder === element.dataset.path) this.cancelFolderHover();
+      element.removeClass("fpv-drop-target", "fpv-drop-invalid", "fpv-insert-before", "fpv-insert-after");
+      this.dragHint.hidden = true;
     });
     element.addEventListener("drop", (event) => {
       const paths2 = this.moveDragPaths();
@@ -1289,6 +1504,7 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     });
   }
   async moveToFolder(paths2, target, preferredRegion = null) {
+    var _a;
     if (this.moving || this.closed) return;
     const plan = planMove(this.app.vault, paths2, target);
     if (plan.error) {
@@ -1297,7 +1513,8 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     }
     if (!plan.moves.length) return;
     this.moving = true;
-    const origin = browsingPath(this.data);
+    const navigationId = this.navigationId;
+    const originParent = this.data.activeFolderPath ? this.app.vault.getAbstractFileByPath(this.data.activeFolderPath) : null;
     let completed = 0;
     try {
       for (const move of plan.moves) {
@@ -1313,8 +1530,12 @@ var FolderPinView = class extends import_obsidian4.ItemView {
         await this.app.fileManager.renameFile(file, move.path);
         completed++;
       }
-      if (this.closed || browsingPath(this.data) !== origin) return;
+      if (this.closed || this.navigationId !== navigationId || this.data.activeFolderPath !== ((_a = originParent == null ? void 0 : originParent.path) != null ? _a : null)) return;
       const region = this.data.pinnedFolders.includes(target.path) ? target.path : preferredRegion && this.data.pinnedFolders.includes(preferredRegion) && containsPath(preferredRegion, target.path) ? preferredRegion : this.data.activeFolderPath;
+      if (this.data.pinnedFolders.includes(target.path) || region !== this.data.activeFolderPath) {
+        this.captureScroll();
+        this.data.browseFolderPath = null;
+      }
       if (region !== this.data.activeFolderPath) {
         this.captureScroll();
         this.data.activeFolderPath = region;
@@ -1386,15 +1607,18 @@ var FolderPinView = class extends import_obsidian4.ItemView {
   revealActive() {
     const file = this.app.workspace.getActiveFile();
     if (!file || this.editor || this.closed) return;
-    const target = revealZone(this.data.pinnedFolders, this.data.activeFolderPath, file.path);
+    const inTemporaryFolder = !!this.data.browseFolderPath && containsPath(this.data.browseFolderPath, file.path);
+    const target = inTemporaryFolder ? this.data.activeFolderPath : revealZone(this.data.pinnedFolders, this.data.activeFolderPath, file.path);
     if (target === void 0) return;
     const previous = browsingPath(this.data);
     this.captureScroll();
+    if (!inTemporaryFolder) this.data.browseFolderPath = null;
     if (target !== this.data.activeFolderPath) this.data.activeSubfolderPath = null;
     this.data.activeFolderPath = target;
     if (this.data.activeSubfolderPath && !containsPath(this.data.activeSubfolderPath, file.path)) this.data.activeSubfolderPath = null;
     const root = browsingPath(this.data);
     const switched = root !== previous;
+    if (switched) this.plugin.views().forEach((view) => view.navigationId++);
     const zone = getZone(this.data);
     const expanded = new Set(zone.expanded);
     const size = expanded.size;
@@ -1556,15 +1780,15 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     }
   }
   creationMenu(menu, parent) {
-    return menu.addItem((item) => item.setTitle(this.t("newNote")).setIcon("square-pen").onClick(() => {
+    return menu.addItem((item) => item.setTitle(this.t("newNote")).setSection("action").setIcon("square-pen").onClick(() => {
       void this.startCreate(false, parent);
-    })).addItem((item) => item.setTitle(this.t("newFolder")).setIcon("folder-plus").onClick(() => {
+    })).addItem((item) => item.setTitle(this.t("newFolder")).setSection("action").setIcon("folder-plus").onClick(() => {
       void this.startCreate(true, parent);
     }));
   }
-  fileMenu(file) {
+  fileMenu(file, contextSelection = true) {
     const menu = new import_obsidian4.Menu();
-    const selected = this.selectedPaths.size > 1 && this.selectedPaths.has(file.path);
+    const selected = contextSelection && this.selectedPaths.size > 1 && this.selectedPaths.has(file.path);
     if (selected) {
       const paths2 = [...this.selectedPaths];
       const filePaths = paths2.filter((path) => this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian4.TFile);
@@ -1591,6 +1815,8 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     }
     if (file instanceof import_obsidian4.TFolder) {
       this.creationMenu(menu, file.path);
+      this.plugin.extendFileMenu(menu, file);
+      menu.addSeparator();
       const pinned = this.data.pinnedFolders.includes(file.path);
       menu.addItem((item) => item.setTitle(this.t(pinned ? "unpin" : "pin")).setIcon(pinned ? "pin-off" : "pin").onClick(() => {
         void this.plugin.setPinned(file.path, !pinned);
@@ -1601,12 +1827,23 @@ var FolderPinView = class extends import_obsidian4.ItemView {
       }));
     }
     menu.addSeparator();
+    menu.addItem((item) => item.setTitle(this.t("moveItem") + "\u2026").setIcon("folder-input").onClick(() => {
+      new MoveFolderModal(
+        this.app,
+        [file.path],
+        this.t("vault"),
+        this.t("chooseFolder"),
+        (target) => {
+          void this.moveToFolder([file.path], target);
+        }
+      ).open();
+    }));
     menu.addItem((item) => item.setTitle(this.t("rename")).setIcon("pencil").onClick(() => this.startRename(file)));
     menu.addItem((item) => item.setTitle(this.t("delete")).setIcon("trash-2").setWarning(true).onClick(() => {
       void this.deleteFile(file);
     }));
-    this.plugin.extendFileMenu(menu, file);
-    return this.selectionMenu(menu);
+    if (!(file instanceof import_obsidian4.TFolder)) this.plugin.extendFileMenu(menu, file);
+    return contextSelection ? this.selectionMenu(menu) : menu;
   }
   async openSelected(paths2) {
     for (const path of paths2) {
@@ -1640,6 +1877,8 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     var _a;
     if (this.closed || ((_a = this.editor) == null ? void 0 : _a.busy)) return;
     this.cancelEditor();
+    if (!containsPath(browsingPath(this.data), parentPath) && this.data.activeFolderPath && directChild(this.data.activeFolderPath, parentPath))
+      this.selectSubfolder(parentPath);
     this.renderTree();
     const parent = !parentPath || parentPath === "/" ? this.app.vault.getRoot() : this.app.vault.getAbstractFileByPath(parentPath);
     if (!(parent instanceof import_obsidian4.TFolder)) {
@@ -1685,11 +1924,18 @@ var FolderPinView = class extends import_obsidian4.ItemView {
     if ((_a = this.editor) == null ? void 0 : _a.busy) return;
     this.creationId++;
     this.cancelEditor();
+    if (!this.rows.has(file.path) && this.data.activeFolderPath && directChild(this.data.activeFolderPath, file.path)) {
+      this.captureScroll();
+      this.data.activeSubfolderPath = null;
+      this.data.browseFolderPath = null;
+      this.plugin.persist();
+    }
     this.renderTree();
     const row = this.rows.get(file.path);
     if (!row) return;
     const host = this.tree.createDiv("fpv-editor-row");
     host.style.setProperty("--fpv-depth", row.style.getPropertyValue("--fpv-depth"));
+    this.drawGuides(host, Number(row.style.getPropertyValue("--fpv-depth")));
     row.after(host);
     row.hidden = true;
     const initial = file instanceof import_obsidian4.TFile && file.extension ? file.basename : file.name;
@@ -1703,6 +1949,7 @@ var FolderPinView = class extends import_obsidian4.ItemView {
       await this.app.fileManager.renameFile(file, path);
       this.focusedPath = path;
     });
+    this.refreshGuides();
   }
   beginEditor(host, initial, action) {
     const input = host.createEl("input", {
@@ -1781,14 +2028,66 @@ var FolderPinView = class extends import_obsidian4.ItemView {
   }
 };
 
+// src/breadcrumbs.ts
+var import_obsidian5 = require("obsidian");
+function breadcrumbFolder(app, target) {
+  const element = target;
+  if (typeof (element == null ? void 0 : element.closest) !== "function") return null;
+  const crumb = element.closest(".view-header-breadcrumb");
+  const parent = crumb == null ? void 0 : crumb.parentElement;
+  if (!crumb || !(parent == null ? void 0 : parent.classList.contains("view-header-title-parent")) || !parent.closest(".view-header")) return null;
+  let result = null;
+  app.workspace.iterateAllLeaves((leaf) => {
+    const view = leaf.view;
+    if (result || !(view instanceof import_obsidian5.FileView) || !view.containerEl.contains(crumb) || view.contentEl.contains(crumb)) return;
+    const file = view.file;
+    if (!(file instanceof import_obsidian5.TFile) || app.vault.getAbstractFileByPath(file.path) !== file || !file.parent || file.parent.isRoot()) return;
+    const parts = file.parent.path.split("/");
+    const crumbs = Array.from(parent.children).filter((el) => el.classList.contains("view-header-breadcrumb"));
+    const index = crumbs.indexOf(crumb);
+    if (index < 0 || crumbs.length !== parts.length || crumbs.some((el, i) => el.textContent !== parts[i])) return;
+    const folder = app.vault.getAbstractFileByPath(parts.slice(0, index + 1).join("/"));
+    if (folder instanceof import_obsidian5.TFolder) result = { folder, leaf };
+  });
+  return result;
+}
+var BreadcrumbNavigation = class {
+  constructor(app, enabled, navigate) {
+    this.app = app;
+    this.enabled = enabled;
+    this.navigate = navigate;
+    this.documents = /* @__PURE__ */ new Set();
+    this.onClick = (event) => {
+      if (!this.enabled() || event.defaultPrevented || event.button !== 0 || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+      const destination = breadcrumbFolder(this.app, event.target);
+      if (!destination || !this.navigate(destination.folder, destination.leaf)) return;
+      event.preventDefault();
+      event.stopImmediatePropagation();
+    };
+  }
+  watch(doc) {
+    if (this.documents.has(doc)) return;
+    this.documents.add(doc);
+    doc.addEventListener("click", this.onClick, true);
+  }
+  unwatch(doc) {
+    doc.removeEventListener("click", this.onClick, true);
+    this.documents.delete(doc);
+  }
+  dispose() {
+    for (const doc of this.documents) this.unwatch(doc);
+  }
+};
+
 // src/main.ts
-var FolderPinPlugin = class extends import_obsidian5.Plugin {
+var FolderPinPlugin = class extends import_obsidian6.Plugin {
   constructor() {
     super(...arguments);
     this.data = normalizeData(null);
     this.writeQueue = Promise.resolve();
     this.stopping = false;
     this.ownMenus = /* @__PURE__ */ new WeakSet();
+    this.breadcrumbRequest = 0;
     this.t = (key) => translate(this.language, key);
     this.persist = () => {
       if (this.stopping) return;
@@ -1800,11 +2099,30 @@ var FolderPinPlugin = class extends import_obsidian5.Plugin {
     };
   }
   get language() {
-    return resolveLanguage(this.data.language, (0, import_obsidian5.getLanguage)());
+    return resolveLanguage(this.data.language, (0, import_obsidian6.getLanguage)());
   }
   async onload() {
     this.data = normalizeData(await this.loadData());
     this.registerView(VIEW_TYPE, (leaf) => new FolderPinView(leaf, this));
+    this.breadcrumbs = new BreadcrumbNavigation(
+      this.app,
+      () => !this.stopping && this.data.redirectBreadcrumbs,
+      (folder, leaf) => this.navigateBreadcrumb(folder, leaf)
+    );
+    this.breadcrumbs.watch(this.app.workspace.containerEl.ownerDocument);
+    this.app.workspace.iterateAllLeaves((leaf) => {
+      var _a;
+      return (_a = this.breadcrumbs) == null ? void 0 : _a.watch(leaf.view.containerEl.ownerDocument);
+    });
+    this.registerEvent(this.app.workspace.on("window-open", (_win, window2) => {
+      var _a;
+      return (_a = this.breadcrumbs) == null ? void 0 : _a.watch(window2.document);
+    }));
+    this.registerEvent(this.app.workspace.on("window-close", (_win, window2) => {
+      var _a;
+      return (_a = this.breadcrumbs) == null ? void 0 : _a.unwatch(window2.document);
+    }));
+    this.registerEvent(this.app.workspace.on("css-change", () => this.views().forEach((view) => view.refreshGuides())));
     this.ribbon = this.addRibbonIcon("pin", this.t("title"), () => {
       void this.activateView();
     });
@@ -1825,7 +2143,7 @@ var FolderPinPlugin = class extends import_obsidian5.Plugin {
     } });
     this.addSettingTab(new FolderPinSettings(this.app, this));
     this.registerEvent(this.app.workspace.on("file-menu", (menu, file, source) => {
-      if (source === VIEW_TYPE || this.ownMenus.has(menu) || !(file instanceof import_obsidian5.TFolder) || file.isRoot()) return;
+      if (source === VIEW_TYPE || this.ownMenus.has(menu) || !(file instanceof import_obsidian6.TFolder) || file.isRoot()) return;
       const pinned = this.data.pinnedFolders.includes(file.path);
       menu.addItem((item) => item.setTitle(this.t(pinned ? "unpin" : "pin")).setIcon("pin").onClick(() => {
         void this.setPinned(file.path, !pinned);
@@ -1845,17 +2163,17 @@ var FolderPinPlugin = class extends import_obsidian5.Plugin {
       this.refreshViews();
     }));
     this.registerEvent(this.app.vault.on("modify", (file) => {
-      if (file instanceof import_obsidian5.TFile && this.data.sortOrder.startsWith("mtime")) this.scheduleRefresh();
+      if (file instanceof import_obsidian6.TFile && this.data.sortOrder.startsWith("mtime")) this.scheduleRefresh();
     }));
     this.registerEvent(this.app.workspace.on("file-open", () => this.views().forEach((view) => view.activeFileChanged())));
     this.registerEvent(this.app.workspace.on("active-leaf-change", () => this.views().forEach((view) => view.activeFileChanged())));
     this.app.workspace.onLayoutReady(() => {
       if (this.stopping) return;
       for (const path of [...this.data.pinnedFolders]) {
-        if (!(this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian5.TFolder)) removePath(this.data, path);
+        if (!(this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian6.TFolder)) removePath(this.data, path);
       }
       for (const zone of Object.values(this.data.zones))
-        zone.expanded = zone.expanded.filter((path) => this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian5.TFolder);
+        zone.expanded = zone.expanded.filter((path) => this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian6.TFolder);
       this.refreshViews();
       if (!this.views().length) void this.activateView(false);
       this.persist();
@@ -1868,6 +2186,35 @@ var FolderPinPlugin = class extends import_obsidian5.Plugin {
   views() {
     return this.app.workspace.getLeavesOfType(VIEW_TYPE).map((leaf) => leaf.view).filter((view) => view instanceof FolderPinView);
   }
+  navigateBreadcrumb(folder, source) {
+    var _a;
+    const views = this.views();
+    const existing = this.breadcrumbOpening ? void 0 : (_a = views.find((view) => view.contentEl.ownerDocument === source.view.containerEl.ownerDocument)) != null ? _a : views[0];
+    if (!this.breadcrumbOpening && views.some((view) => !view.canBrowseFolder())) return false;
+    const request = ++this.breadcrumbRequest;
+    const navigate = async () => {
+      if (!existing) {
+        if (!this.breadcrumbOpening) this.breadcrumbOpening = this.activateView(false).finally(() => {
+          this.breadcrumbOpening = void 0;
+        });
+        await this.breadcrumbOpening;
+      }
+      if (request !== this.breadcrumbRequest || this.stopping) return;
+      if (!this.data.redirectBreadcrumbs) {
+        revealNativeFolder(this.app, folder);
+        return;
+      }
+      const view = existing != null ? existing : this.views()[0];
+      if (!view || !view.browseFolder(folder)) throw new Error(this.t("missing"));
+      await this.app.workspace.revealLeaf(view.leaf);
+    };
+    void navigate().catch((error) => {
+      if (request !== this.breadcrumbRequest || this.stopping) return;
+      revealNativeFolder(this.app, folder);
+      new import_obsidian6.Notice(this.t("operationFailed") + ": " + (error instanceof Error ? error.message : String(error)));
+    });
+    return true;
+  }
   async activateView(reveal = true) {
     let leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
     if (!leaf) {
@@ -1876,19 +2223,22 @@ var FolderPinPlugin = class extends import_obsidian5.Plugin {
       leaf = created;
       await leaf.setViewState({ type: VIEW_TYPE, active: reveal });
     }
+    await leaf.loadIfDeferred();
+    if (this.stopping) return;
     if (reveal) await this.app.workspace.revealLeaf(leaf);
   }
   async setPinned(path, pinned) {
     var _a;
-    if (pinned && !(this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian5.TFolder)) return;
-    this.views().forEach((view) => view.captureScroll());
+    if (pinned && !(this.app.vault.getAbstractFileByPath(path) instanceof import_obsidian6.TFolder)) return;
     const index = this.data.pinnedFolders.indexOf(path);
+    if (!pinned && index === -1) return;
+    this.views().forEach((view) => view.captureScroll());
+    this.data.browseFolderPath = null;
     if (pinned) {
       if (index === -1) this.data.pinnedFolders.push(path);
       this.data.activeFolderPath = path;
       this.data.activeSubfolderPath = null;
     } else {
-      if (index === -1) return;
       this.data.pinnedFolders.splice(index, 1);
       delete this.data.zones[zoneKey(path)];
       if (this.data.activeFolderPath === path)
@@ -1931,17 +2281,20 @@ var FolderPinPlugin = class extends import_obsidian5.Plugin {
     const snapshot = JSON.parse(JSON.stringify(this.data));
     this.writeQueue = this.writeQueue.then(() => this.saveData(snapshot)).catch((error) => {
       console.error("[folder-pin-view] Settings save failed", error);
-      new import_obsidian5.Notice(this.t("saveFailed"));
+      new import_obsidian6.Notice(this.t("saveFailed"));
     });
   }
   onunload() {
+    var _a;
     this.stopping = true;
+    this.breadcrumbRequest++;
+    (_a = this.breadcrumbs) == null ? void 0 : _a.dispose();
     if (this.refreshTimer !== void 0) window.clearTimeout(this.refreshTimer);
     this.views().forEach((view) => view.captureScroll());
     this.flushSave();
   }
 };
-var FolderPinSettings = class extends import_obsidian5.PluginSettingTab {
+var FolderPinSettings = class extends import_obsidian6.PluginSettingTab {
   constructor(app, plugin) {
     super(app, plugin);
     this.plugin = plugin;
@@ -1963,6 +2316,11 @@ var FolderPinSettings = class extends import_obsidian5.PluginSettingTab {
         control: { type: "toggle", key: "autoReveal" }
       },
       {
+        name: this.plugin.t("redirectBreadcrumbs"),
+        desc: this.plugin.t("redirectBreadcrumbsDesc"),
+        control: { type: "toggle", key: "redirectBreadcrumbs" }
+      },
+      {
         name: this.plugin.t("showSubfolderBar"),
         desc: this.plugin.t("showSubfolderBarDesc"),
         control: { type: "toggle", key: "showSubfolderBar" }
@@ -1980,6 +2338,7 @@ var FolderPinSettings = class extends import_obsidian5.PluginSettingTab {
   getControlValue(key) {
     if (key === "language") return this.plugin.data.language;
     if (key === "autoReveal") return this.plugin.data.autoReveal;
+    if (key === "redirectBreadcrumbs") return this.plugin.data.redirectBreadcrumbs;
     if (key === "showSubfolderBar") return this.plugin.data.showSubfolderBar;
     if (key === "layout") return this.plugin.data.layout;
     return void 0;
@@ -1989,6 +2348,9 @@ var FolderPinSettings = class extends import_obsidian5.PluginSettingTab {
       this.plugin.data.language = value === "zh" || value === "en" ? value : "auto";
       this.plugin.refreshLanguage();
       this.update();
+    } else if (key === "redirectBreadcrumbs") {
+      this.plugin.data.redirectBreadcrumbs = value === true;
+      this.plugin.persist();
     } else if (key === "layout") {
       this.plugin.setLayout(value === "vertical" ? "vertical" : "horizontal");
     } else if (key === "showSubfolderBar") {

@@ -118,6 +118,129 @@ try {
     assert.equal(await separator.isVisible(), false);
     await page.screenshot({ path:path.join(output,'horizontal-light-320.png') });
     checks.push('horizontal layout retained');
+    // 2.2.8: use real browser drag gestures for shortcut movement and edge sorting.
+    async function beginDrag(locator) {
+        await locator.scrollIntoViewIfNeeded();
+        const s = await locator.boundingBox();
+        await page.mouse.move(s.x + Math.min(45, s.width / 2), s.y + s.height / 2); await page.mouse.down();
+        await page.mouse.move(s.x + Math.min(45, s.width / 2) + 9, s.y + s.height / 2, { steps: 5 });
+    }
+    async function over(locator, edge = 'center', layout = 'vertical') {
+        const t = await locator.boundingBox();
+        const x = layout === 'horizontal' && edge !== 'center' ? t.x + (edge === 'before' ? 2 : t.width - 2) : t.x + t.width / 2;
+        const y = layout === 'vertical' && edge !== 'center' ? t.y + (edge === 'before' ? 2 : t.height - 2) : t.y + t.height / 2;
+        await page.mouse.move(x, y, { steps: 12 }); await page.mouse.move(x + .2, y);
+    }
+    for (const layout of ['vertical', 'horizontal']) {
+        await load(480, 820);
+        if (layout === 'horizontal') await page.evaluate(() => window.preview.plugin.setLayout('horizontal'));
+        const childSource = pin('教学工作/课程准备');
+        await childSource.evaluate(el => window.shortcutSource = el);
+        await beginDrag(childSource); await over(pin('阅读写作'), 'center', layout);
+        await page.waitForFunction(() => document.querySelector('.fpv-subfolder[data-path="阅读写作/读书笔记"]'), undefined, { timeout: 5000 });
+        assert.equal(await page.evaluate(() => window.shortcutSource.isConnected), true);
+        assert.equal(await page.evaluate(() => window.preview.plugin.data.activeFolderPath), '教学工作');
+        await over(pin('阅读写作/读书笔记'), 'center', layout); await page.mouse.up();
+        await page.waitForFunction(() => window.preview.files.has('阅读写作/读书笔记/课程准备/第一单元/课堂练习.md'), undefined, { timeout: 5000 });
+        assert.equal(await page.evaluate(() => window.preview.app.dragManager.draggable), null);
+        assert.equal(await page.locator('.fpv-drag-source').count(), 0);
+        checks.push(`actual ${layout} child shortcut drag: retained source, parent preview, nested folder move and native cleanup`);
+
+        await load(480, 820);
+        if (layout === 'horizontal') await page.evaluate(() => window.preview.plugin.setLayout('horizontal'));
+        await beginDrag(pin('教学工作/课程准备')); await over(pin('教学工作/课堂记录'), 'before', layout);
+        assert.equal(await pin('教学工作/课堂记录').evaluate(el => el.classList.contains('fpv-insert-before')), true);
+        await page.mouse.up();
+        await page.waitForFunction(() => window.preview.plugin.data.subfolderOrders['@教学工作']?.includes('教学工作/课程准备'), undefined, { timeout: 5000 });
+        const order = await page.evaluate(() => window.preview.plugin.data.subfolderOrders['@教学工作']);
+        assert.equal(order.indexOf('教学工作/课程准备') + 1, order.indexOf('教学工作/课堂记录'));
+        assert.equal(await page.evaluate(() => window.preview.app.fileManager.renamed.length), 0);
+        await beginDrag(pin('教学工作/课程准备')); await over(pin('教学工作/课堂记录'), 'center', layout);
+        assert.equal(await pin('教学工作/课堂记录').evaluate(el => el.classList.contains('fpv-drop-target')), true);
+        await page.mouse.up();
+        await page.waitForFunction(() => window.preview.files.has('教学工作/课堂记录/课程准备/第一课教学设计.md'), undefined, { timeout: 5000 });
+        checks.push(`actual ${layout} child shortcut edges reorder; center moves into a sibling`);
+    }
+    await load(400, 820);
+    const folderSource = row('教学工作/家校沟通');
+    await folderSource.evaluate(el => window.treeDragSource = el);
+    await beginDrag(folderSource); await over(row('教学工作/课堂记录'));
+    await page.waitForFunction(() => document.querySelector('.fpv-row[data-path="教学工作/课堂记录/课堂观察.md"]'), undefined, { timeout: 5000 });
+    assert.equal(await page.evaluate(() => window.treeDragSource.isConnected), true);
+    await page.mouse.up();
+    await page.waitForFunction(() => window.preview.files.has('教学工作/课堂记录/家校沟通/沟通记录.md'), undefined, { timeout: 5000 });
+    checks.push('actual tree folder drag: hover expands target without detaching source and moves descendants');
+
+    for (const theme of ['light', 'dark']) {
+        await load(360, 820);
+        if (theme === 'dark') await page.evaluate(() => document.documentElement.classList.add('dark'));
+        await row('教学工作/课程准备/第一单元/课堂练习.md').scrollIntoViewIfNeeded();
+        const guides = await page.evaluate(() => {
+            const rows = ['教学工作/课程准备', '教学工作/课程准备/第一单元', '教学工作/课程准备/第一单元/课堂练习.md']
+                .map(path => document.querySelector(`.fpv-row[data-path="${path}"]`));
+            return rows.map(el => ({ x: el.querySelector('.fpv-name').getBoundingClientRect().left,
+                guides: [...el.querySelectorAll('.fpv-guide')].map(g => ({ width: g.getBoundingClientRect().width,
+                    height: g.getBoundingClientRect().height, color: getComputedStyle(g).backgroundColor })) }));
+        });
+        assert.deepEqual(guides.map(row => row.guides.length), [0, 1, 2]);
+        assert.ok(guides[1].x - guides[0].x >= 16 && guides[2].x - guides[1].x >= 16);
+        assert.ok(guides[2].guides.every(guide => guide.width >= 1 && guide.height >= 27 && guide.color !== 'rgba(0, 0, 0, 0)'));
+        await page.screenshot({ path: path.join(output, `tree-guides-${theme}.png`) });
+        checks.push(`${theme} tree guides: two continuous ancestor lines, consistent indentation and visible theme colors`);
+    }
+    for (const ratio of [1, 1.25, 1.5]) {
+        const context = await browser.newContext({ viewport: { width: 360, height: 820 }, deviceScaleFactor: ratio });
+        const zoomPage = await context.newPage();
+        for (const theme of ['light', 'dark']) {
+            await zoomPage.goto(pathToFileURL(path.join(output, 'index.html')).href);
+            await zoomPage.waitForFunction(() => window.preview?.view.contentEl.querySelector('.fpv-guide'));
+            await zoomPage.evaluate(theme => {
+                document.documentElement.classList.toggle('dark', theme === 'dark');
+                // Stress fractional indentation and an inherited theme width; all guides must stay equally thin.
+                const el = window.preview.view.contentEl;
+                el.style.setProperty('--nav-item-children-padding-start', '19.3px');
+                el.style.setProperty('--nav-indentation-guide-width', '3px');
+                window.preview.view.refreshGuides();
+            }, theme);
+            await zoomPage.waitForFunction(() => [...document.querySelectorAll('.fpv-guide')].every(el => el.style.left));
+            const metrics = await zoomPage.evaluate(() => [...document.querySelectorAll('.fpv-guide')].map(el => {
+                const rect = el.getBoundingClientRect();
+                return { width: rect.width * devicePixelRatio, x: rect.left * devicePixelRatio, color: getComputedStyle(el).backgroundColor };
+            }));
+            assert.ok(metrics.length >= 3);
+            assert.ok(metrics.every(line => Math.abs(line.width - 1) < .03 && Math.abs(line.x - Math.round(line.x)) < .03));
+            assert.equal(new Set(metrics.map(line => line.color)).size, 1);
+            await zoomPage.screenshot({ path: path.join(output, `thin-guides-${theme}-${ratio}.png`) });
+            checks.push(`${theme} guides at ${ratio * 100}% pixel scale: uniform one-device-pixel width, aligned edges, fractional indent and theme-width override`);
+        }
+        await context.close();
+    }
+    await load(760, 820);
+    await page.evaluate(() => {
+        const p = window.preview; p.add('临时资料/专题/临时笔记.md');
+        window.headerTest = p.createHeader('临时资料/专题/临时笔记.md');
+        p.app.workspace.active = p.files.get('临时资料/专题/临时笔记.md');
+        window.originalPins = [...p.plugin.data.pinnedFolders];
+        p.view.containerEl.style.display = 'none';
+        p.app.workspace.revealLeaf = async leaf => { leaf.view.containerEl.style.display = ''; };
+    });
+    await page.locator('.view-header-breadcrumb').nth(1).click();
+    assert.equal(await page.evaluate(() => window.preview.plugin.data.browseFolderPath), '临时资料/专题');
+    assert.equal(await row('临时资料/专题/临时笔记.md').count(), 1);
+    assert.equal(await row('临时资料/专题/临时笔记.md').isVisible(), true);
+    assert.deepEqual(await page.evaluate(() => window.headerTest.native), []);
+    assert.equal(await page.evaluate(() => window.preview.app.workspace.opened.length), 0);
+    assert.deepEqual(await page.evaluate(() => window.preview.plugin.data.pinnedFolders), await page.evaluate(() => window.originalPins));
+    await page.evaluate(() => window.preview.plugin.settings[0].setControlValue('redirectBreadcrumbs', false));
+    await page.locator('.view-header-breadcrumb').first().click();
+    assert.deepEqual(await page.evaluate(() => window.headerTest.native), ['临时资料']);
+    await page.evaluate(() => window.preview.plugin.settings[0].setControlValue('redirectBreadcrumbs', true));
+    await page.locator('.view-header-breadcrumb').first().click();
+    assert.equal(await page.evaluate(() => window.preview.plugin.data.browseFolderPath), '临时资料');
+    await page.evaluate(() => window.preview.plugin.onunload());
+    await page.locator('.view-header-breadcrumb').first().click();
+    assert.deepEqual(await page.evaluate(() => window.headerTest.native), ['临时资料', '临时资料']);
+    checks.push('actual header clicks: temporary unpinned browsing, unchanged note and pins, settings off/on and unload restore native handlers');
     await load(320,720,'en');
     assert.equal(await page.locator('.fpv-heading').count(),0);
     assert.equal(await page.locator('.fpv-subfolder-bar').getAttribute('aria-orientation'),'vertical');

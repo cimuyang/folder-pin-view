@@ -181,10 +181,32 @@
     box-shadow: inset 0 -2px 0 var(--interactive-accent);
 }
 .fpv-root .fpv-pin.is-dragging { opacity: 0.45; }
+.fpv-root .fpv-pin.fpv-drag-source { position: absolute; left: -10000px; width: 1px; height: 1px; pointer-events: none; }
+.fpv-root .fpv-pin.fpv-insert-before { box-shadow: inset 2px 0 var(--interactive-accent); }
+.fpv-root .fpv-pin.fpv-insert-after { box-shadow: inset -2px 0 var(--interactive-accent); }
+.fpv-root.fpv-vertical .fpv-pin.fpv-insert-before { box-shadow: inset 0 2px var(--interactive-accent); }
+.fpv-root.fpv-vertical .fpv-pin.fpv-insert-after { box-shadow: inset 0 -2px var(--interactive-accent); }
+.fpv-root .fpv-drag-hint {
+    position: fixed;
+    z-index: 1000;
+    max-width: min(320px, calc(100vw - 16px));
+    padding: 5px 9px;
+    border: 1px solid var(--background-modifier-border);
+    border-radius: var(--radius-s, 4px);
+    background: var(--background-primary);
+    color: var(--text-normal);
+    box-shadow: var(--shadow-s);
+    font-size: var(--font-ui-smaller, 12px);
+    overflow-wrap: anywhere;
+    pointer-events: none;
+}
+.fpv-root .fpv-drag-hint[hidden] { display: none; }
 .fpv-root .fpv-pin.drag-over { outline: 1px solid var(--interactive-accent); outline-offset: -1px; }
 .fpv-root .fpv-pin.fpv-drop-target, .fpv-root .fpv-row.fpv-drop-target { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
 .fpv-root .fpv-pin.fpv-drop-invalid, .fpv-root .fpv-row.fpv-drop-invalid { outline: 2px solid var(--text-error); outline-offset: -2px; }
 .fpv-root .fpv-tree {
+    --fpv-indent: max(16px, var(--nav-item-children-padding-start, 20px));
+    --fpv-guide-color: var(--nav-indentation-guide-color, var(--background-modifier-border));
     flex: 1 1 0;
     min-height: 0;
     padding: 2px 8px 10px;
@@ -194,12 +216,13 @@
     overflow-anchor: none;
 }
 .fpv-root .fpv-row {
+    position: relative;
     display: flex;
     align-items: center;
     gap: 4px;
     min-height: 27px;
     margin: 0;
-    padding: 3px 8px 3px calc(5px + var(--fpv-depth, 0) * var(--nav-item-children-padding-start, 16px));
+    padding: 3px 8px 3px calc(5px + var(--fpv-depth, 0) * var(--fpv-indent));
     border-radius: var(--nav-item-radius, 4px);
     color: var(--nav-item-color, var(--text-muted));
     font-size: var(--nav-item-size, var(--font-ui-small, 13px));
@@ -221,7 +244,18 @@
 .fpv-root .fpv-row:focus-visible { outline: 2px solid var(--background-modifier-border-focus, var(--interactive-accent)); outline-offset: -2px; }
 .fpv-root .fpv-empty { padding: 14px 8px; color: var(--text-muted); font-size: var(--font-ui-small, 13px); line-height: 1.6; }
 .fpv-root .fpv-hint { color: var(--text-faint); padding-top: 4px; }
-.fpv-root .fpv-editor-row { padding: 2px 5px 5px calc(23px + var(--fpv-depth, 0) * 16px); }
+.fpv-root .fpv-guide {
+    position: absolute;
+    inset-block: 0;
+    left: calc(12px + var(--fpv-guide-level) * var(--fpv-indent));
+    width: var(--fpv-guide-width, 1px);
+    border: 0;
+    box-shadow: none;
+    opacity: 1;
+    background: var(--fpv-guide-color);
+    pointer-events: none;
+}
+.fpv-root .fpv-editor-row { position: relative; padding: 2px 5px 5px calc(23px + var(--fpv-depth, 0) * var(--fpv-indent)); }
 .fpv-root input.fpv-input { width: 100%; height: 28px; font-size: var(--font-ui-small, 13px); }
 .fpv-root .fpv-input-message { padding: 4px 0 0; color: var(--text-muted); font-size: var(--font-ui-smaller, 12px); line-height: 1.4; overflow-wrap: anywhere; }
 .fpv-root .fpv-input[aria-invalid="true"] { border-color: var(--text-error); }

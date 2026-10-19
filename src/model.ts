@@ -14,6 +14,8 @@ export interface PluginData {
     sortOrder: SortOrder;
     language: Language;
     autoReveal: boolean;
+    redirectBreadcrumbs: boolean;
+    browseFolderPath: string | null;
     zones: Record<string, ZoneState>;
 }
 
@@ -28,8 +30,9 @@ export const containsPath = (folder: string | null, path: string): boolean =>
 export function normalizeData(raw: unknown): PluginData {
     const input = record(raw);
     const pins = paths(input.pinnedFolders);
+    const browseFolder = paths([input.browseFolderPath])[0] ?? null;
     const active = typeof input.activeFolderPath === 'string' && pins.includes(input.activeFolderPath)
-        ? input.activeFolderPath : pins[0] ?? null;
+        ? input.activeFolderPath : browseFolder && input.activeFolderPath === null ? null : pins[0] ?? null;
     const sortOrder = SORT_ORDERS.includes(input.sortOrder as SortOrder) ? input.sortOrder as SortOrder
         : input.sortOrder === 'desc' ? 'name-desc' : 'name-asc';
     const data: PluginData = {
@@ -41,6 +44,7 @@ export function normalizeData(raw: unknown): PluginData {
         subfolderOrders: Object.create(null) as Record<string, string[]>,
         language: input.language === 'zh' || input.language === 'en' ? input.language : 'auto',
         autoReveal: input.autoReveal === true, zones: Object.create(null) as Record<string, ZoneState>,
+        redirectBreadcrumbs: input.redirectBreadcrumbs !== false, browseFolderPath: browseFolder,
     };
     const subfolder = paths([input.activeSubfolderPath])[0];
     if (data.showSubfolderBar && active && subfolder && directChild(active, subfolder)) data.activeSubfolderPath = subfolder;
@@ -48,8 +52,8 @@ export function normalizeData(raw: unknown): PluginData {
         data.subfolderOrders[zoneKey(parent)] = paths(record(input.subfolderOrders)[zoneKey(parent)]).filter(p => directChild(parent, p));
     }
     const savedRoots = Object.keys(record(input.zones)).filter(k => k.startsWith('@')).map(k => k.slice(1))
-        .filter(p => paths([p]).length && pins.some(parent => containsPath(parent, p)));
-    for (const path of [null, ...new Set([...pins, ...savedRoots])]) {
+        .filter(p => paths([p]).length && (pins.some(parent => containsPath(parent, p)) || !!browseFolder && containsPath(browseFolder, p)));
+    for (const path of [null, ...new Set([...pins, ...(browseFolder ? [browseFolder] : []), ...savedRoots])]) {
         const saved = record(record(input.zones)[zoneKey(path)]);
         data.zones[zoneKey(path)] = {
             expanded: paths(saved.expanded ?? input.expandedFolders).filter(p => containsPath(path, p) && p !== path),
@@ -60,7 +64,7 @@ export function normalizeData(raw: unknown): PluginData {
 }
 
 export function browsingPath(data: PluginData): string | null {
-    return data.showSubfolderBar ? data.activeSubfolderPath ?? data.activeFolderPath : data.activeFolderPath;
+    return data.browseFolderPath ?? (data.showSubfolderBar ? data.activeSubfolderPath ?? data.activeFolderPath : data.activeFolderPath);
 }
 export function directChild(parent: string, path: string): boolean {
     return path.startsWith(parent + '/') && !path.slice(parent.length + 1).includes('/');
@@ -94,6 +98,7 @@ export function remapData(data: PluginData, oldPath: string, newPath: string): v
     data.pinnedFolders = [...new Set(data.pinnedFolders.map(remap))];
     if (data.activeFolderPath) data.activeFolderPath = remap(data.activeFolderPath);
     if (data.activeSubfolderPath) data.activeSubfolderPath = remap(data.activeSubfolderPath);
+    if (data.browseFolderPath) data.browseFolderPath = remap(data.browseFolderPath);
     const orders: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
     for (const [key, order] of Object.entries(data.subfolderOrders)) {
         const parent = remap(key.slice(1));
@@ -110,6 +115,7 @@ export function remapData(data: PluginData, oldPath: string, newPath: string): v
 }
 
 export function removePath(data: PluginData, path: string): void {
+    if (data.browseFolderPath && containsPath(path, data.browseFolderPath)) data.browseFolderPath = null;
     const oldIndex = data.pinnedFolders.indexOf(data.activeFolderPath ?? '');
     data.pinnedFolders = data.pinnedFolders.filter(p => !containsPath(path, p));
     if (data.activeFolderPath && containsPath(path, data.activeFolderPath))

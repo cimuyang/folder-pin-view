@@ -1,9 +1,10 @@
-import { App, getLanguage, Menu, Notice, Plugin, PluginSettingTab, TAbstractFile, TFile, TFolder } from 'obsidian';
+import { App, getLanguage, Menu, Notice, Plugin, PluginSettingTab, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 import type { SettingDefinitionItem } from 'obsidian';
 import { normalizeData, PluginData, remapData, removePath, zoneKey } from './model';
 import { resolveLanguage, TextKey, translate } from './i18n';
 import { FolderPinView, VIEW_TYPE } from './view';
-import { FILE_MENU_SOURCE } from './native';
+import { FILE_MENU_SOURCE, revealNativeFolder } from './native';
+import { BreadcrumbNavigation } from './breadcrumbs';
 
 export default class FolderPinPlugin extends Plugin {
     data: PluginData = normalizeData(null);
@@ -13,12 +14,22 @@ export default class FolderPinPlugin extends Plugin {
     private stopping = false;
     private ribbon: HTMLElement | undefined;
     private ownMenus = new WeakSet<Menu>();
+    private breadcrumbs: BreadcrumbNavigation | undefined;
+    private breadcrumbRequest = 0;
+    private breadcrumbOpening: Promise<void> | undefined;
     get language(): 'zh' | 'en' { return resolveLanguage(this.data.language, getLanguage()); }
     t = (key: TextKey): string => translate(this.language, key);
 
     async onload(): Promise<void> {
         this.data = normalizeData(await this.loadData());
         this.registerView(VIEW_TYPE, leaf => new FolderPinView(leaf, this));
+        this.breadcrumbs = new BreadcrumbNavigation(this.app, () => !this.stopping && this.data.redirectBreadcrumbs,
+            (folder, leaf) => this.navigateBreadcrumb(folder, leaf));
+        this.breadcrumbs.watch(this.app.workspace.containerEl.ownerDocument);
+        this.app.workspace.iterateAllLeaves(leaf => this.breadcrumbs?.watch(leaf.view.containerEl.ownerDocument));
+        this.registerEvent(this.app.workspace.on('window-open', (_win, window) => this.breadcrumbs?.watch(window.document)));
+        this.registerEvent(this.app.workspace.on('window-close', (_win, window) => this.breadcrumbs?.unwatch(window.document)));
+        this.registerEvent(this.app.workspace.on('css-change', () => this.views().forEach(view => view.refreshGuides())));
         this.ribbon = this.addRibbonIcon('pin', this.t('title'), () => { void this.activateView(); });
         this.addCommand({ id: 'open-view', name: this.t('openView'), callback: () => { void this.activateView(); } });
         this.addCommand({ id: 'reveal-active-file', name: this.t('reveal'), callback: () => {
@@ -75,6 +86,30 @@ export default class FolderPinPlugin extends Plugin {
         return this.app.workspace.getLeavesOfType(VIEW_TYPE)
             .map(leaf => leaf.view).filter((view): view is FolderPinView => view instanceof FolderPinView);
     }
+    private navigateBreadcrumb(folder: TFolder, source: WorkspaceLeaf): boolean {
+        const views = this.views();
+        const existing = this.breadcrumbOpening ? undefined
+            : views.find(view => view.contentEl.ownerDocument === source.view.containerEl.ownerDocument) ?? views[0];
+        if (!this.breadcrumbOpening && views.some(view => !view.canBrowseFolder())) return false;
+        const request = ++this.breadcrumbRequest;
+        const navigate = async () => {
+            if (!existing) {
+                if (!this.breadcrumbOpening) this.breadcrumbOpening = this.activateView(false).finally(() => { this.breadcrumbOpening = undefined; });
+                await this.breadcrumbOpening;
+            }
+            if (request !== this.breadcrumbRequest || this.stopping) return;
+            if (!this.data.redirectBreadcrumbs) { revealNativeFolder(this.app, folder); return; }
+            const view = existing ?? this.views()[0];
+            if (!view || !view.browseFolder(folder)) throw new Error(this.t('missing'));
+            await this.app.workspace.revealLeaf(view.leaf);
+        };
+        void navigate().catch(error => {
+            if (request !== this.breadcrumbRequest || this.stopping) return;
+            revealNativeFolder(this.app, folder);
+            new Notice(this.t('operationFailed') + ': ' + (error instanceof Error ? error.message : String(error)));
+        });
+        return true;
+    }
     async activateView(reveal = true): Promise<void> {
         let leaf = this.app.workspace.getLeavesOfType(VIEW_TYPE)[0];
         if (!leaf) {
@@ -83,18 +118,21 @@ export default class FolderPinPlugin extends Plugin {
             leaf = created;
             await leaf.setViewState({ type: VIEW_TYPE, active: reveal });
         }
+        await leaf.loadIfDeferred();
+        if (this.stopping) return;
         if (reveal) await this.app.workspace.revealLeaf(leaf);
     }
     async setPinned(path: string, pinned: boolean): Promise<void> {
         if (pinned && !(this.app.vault.getAbstractFileByPath(path) instanceof TFolder)) return;
-        this.views().forEach(view => view.captureScroll());
         const index = this.data.pinnedFolders.indexOf(path);
+        if (!pinned && index === -1) return;
+        this.views().forEach(view => view.captureScroll());
+        this.data.browseFolderPath = null;
         if (pinned) {
             if (index === -1) this.data.pinnedFolders.push(path);
             this.data.activeFolderPath = path;
             this.data.activeSubfolderPath = null;
         } else {
-            if (index === -1) return;
             this.data.pinnedFolders.splice(index, 1);
             delete this.data.zones[zoneKey(path)];
             if (this.data.activeFolderPath === path)
@@ -141,6 +179,8 @@ export default class FolderPinPlugin extends Plugin {
     }
     onunload(): void {
         this.stopping = true;
+        this.breadcrumbRequest++;
+        this.breadcrumbs?.dispose();
         if (this.refreshTimer !== undefined) window.clearTimeout(this.refreshTimer);
         this.views().forEach(view => view.captureScroll());
         this.flushSave();
@@ -157,6 +197,8 @@ class FolderPinSettings extends PluginSettingTab {
                 } } },
             { name: this.plugin.t('autoReveal'), desc: this.plugin.t('autoRevealDesc'),
                 control: { type: 'toggle', key: 'autoReveal' } },
+            { name: this.plugin.t('redirectBreadcrumbs'), desc: this.plugin.t('redirectBreadcrumbsDesc'),
+                control: { type: 'toggle', key: 'redirectBreadcrumbs' } },
             { name: this.plugin.t('showSubfolderBar'), desc: this.plugin.t('showSubfolderBarDesc'),
                 control: { type: 'toggle', key: 'showSubfolderBar' } },
             { name: this.plugin.t('layout'), desc: this.plugin.t('layoutDesc'),
@@ -168,6 +210,7 @@ class FolderPinSettings extends PluginSettingTab {
     getControlValue(key: string): unknown {
         if (key === 'language') return this.plugin.data.language;
         if (key === 'autoReveal') return this.plugin.data.autoReveal;
+        if (key === 'redirectBreadcrumbs') return this.plugin.data.redirectBreadcrumbs;
         if (key === 'showSubfolderBar') return this.plugin.data.showSubfolderBar;
         if (key === 'layout') return this.plugin.data.layout;
         return undefined;
@@ -177,6 +220,9 @@ class FolderPinSettings extends PluginSettingTab {
             this.plugin.data.language = value === 'zh' || value === 'en' ? value : 'auto';
             this.plugin.refreshLanguage();
             this.update();
+        } else if (key === 'redirectBreadcrumbs') {
+            this.plugin.data.redirectBreadcrumbs = value === true;
+            this.plugin.persist();
         } else if (key === 'layout') {
             this.plugin.setLayout(value === 'vertical' ? 'vertical' : 'horizontal');
         } else if (key === 'showSubfolderBar') {

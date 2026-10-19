@@ -19,6 +19,15 @@ interface NativeApp {
 
 export const FILE_MENU_SOURCE = 'file-explorer-context-menu';
 
+/** Error fallback only. This is the same core entry point used by Obsidian 1.14.4 headers. */
+export function revealNativeFolder(app: App, folder: TFolder): boolean {
+    if (app.vault.getAbstractFileByPath(folder.path) !== folder) return false;
+    const explorer = (app as App & NativeApp).internalPlugins?.getEnabledPluginById('file-explorer') as
+        { revealInFolder?: (folder: TFolder) => void } | undefined;
+    if (typeof explorer?.revealInFolder !== 'function') return false;
+    try { explorer.revealInFolder(folder); return true; } catch { return false; }
+}
+
 // Only accept actual, still-present vault objects; text/plain and OS file drops
 // must never become vault moves. Also supports dragging from another FPV pane.
 export function nativeDragPaths(app: App): string[] | null {
