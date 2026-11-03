@@ -8,6 +8,8 @@ export interface PluginData {
     activeFolderPath: string | null;
     activeSubfolderPath: string | null;
     showSubfolderBar: boolean;
+    showParentFolders: boolean;
+    recentMoveFolders: string[];
     layout: 'horizontal' | 'vertical';
     navigationHeight: number;
     subfolderOrders: Record<string, string[]>;
@@ -38,6 +40,9 @@ export function normalizeData(raw: unknown): PluginData {
     const data: PluginData = {
         version: 5, pinnedFolders: pins, activeFolderPath: active, sortOrder,
         activeSubfolderPath: null, showSubfolderBar: input.showSubfolderBar !== false,
+        recentMoveFolders: (Array.isArray(input.recentMoveFolders)
+            ? [...new Set(input.recentMoveFolders.flatMap(path => path === '/' ? [path] : paths([path])))] : []).slice(0, 5),
+        showParentFolders: input.showParentFolders !== false,
         layout: input.layout === 'vertical' ? 'vertical' : 'horizontal',
         navigationHeight: typeof input.navigationHeight === 'number' && Number.isFinite(input.navigationHeight)
             ? Math.max(20, Math.min(60, input.navigationHeight)) : 36,
@@ -96,6 +101,7 @@ export function ancestorPaths(file: string, root: string | null): string[] {
 export function remapData(data: PluginData, oldPath: string, newPath: string): void {
     const remap = (p: string) => containsPath(oldPath, p) ? newPath + p.slice(oldPath.length) : p;
     data.pinnedFolders = [...new Set(data.pinnedFolders.map(remap))];
+    data.recentMoveFolders = [...new Set(data.recentMoveFolders.map(remap))];
     if (data.activeFolderPath) data.activeFolderPath = remap(data.activeFolderPath);
     if (data.activeSubfolderPath) data.activeSubfolderPath = remap(data.activeSubfolderPath);
     if (data.browseFolderPath) data.browseFolderPath = remap(data.browseFolderPath);
@@ -117,6 +123,7 @@ export function remapData(data: PluginData, oldPath: string, newPath: string): v
 export function removePath(data: PluginData, path: string): void {
     if (data.browseFolderPath && containsPath(path, data.browseFolderPath)) data.browseFolderPath = null;
     const oldIndex = data.pinnedFolders.indexOf(data.activeFolderPath ?? '');
+    data.recentMoveFolders = data.recentMoveFolders.filter(p => !containsPath(path, p));
     data.pinnedFolders = data.pinnedFolders.filter(p => !containsPath(path, p));
     if (data.activeFolderPath && containsPath(path, data.activeFolderPath))
         data.activeFolderPath = data.pinnedFolders[Math.min(oldIndex, data.pinnedFolders.length - 1)] ?? null;

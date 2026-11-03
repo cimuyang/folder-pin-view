@@ -731,7 +731,7 @@ test('settings definitions search both options and preserve their side effects',
     const h = await harness();
     try {
         const settings = h.plugin.settings[0] as any;
-        assert.deepEqual(settings.getSettingDefinitions().map((item: any) => item.name), ['界面语言', '自动显示当前文件', '点击笔记路径时在文件区中定位', '显示子文件夹快捷栏', '文件夹布局']);
+        assert.deepEqual(settings.getSettingDefinitions().map((item: any) => item.name), ['界面语言', '自动显示当前文件', '点击笔记路径时在文件区中定位', '显示子文件夹快捷栏', '在一级内容区显示子文件夹', '文件夹布局']);
         settings.setControlValue('language', 'en');
         assert.equal(settings.getControlValue('language'), 'en');
         assert.equal(settings.updates, 1);
@@ -1633,5 +1633,40 @@ test('breadcrumb-shaped HTML inside note content never intercepts a body click',
         let bodyClicks = 0; fake.addEventListener('click', () => bodyClicks++);
         fake.querySelector<HTMLElement>('.view-header-breadcrumb')!.click();
         assert.equal(bodyClicks, 1); assert.equal(browsingPath(h.plugin.data), 'A');
+    } finally { await h.close(); }
+});
+
+test('note rows and list background move notes into their respective folders', async () => {
+    const h = await harness();
+    try {
+        h.row('A/Sub').click();
+        startDrag(h, 'A/one.md');
+        assert.equal(dragEvent(h, h.row('A/Sub/deep.md'), 'dragover').transfer.dropEffect, 'move');
+        assert.ok(h.row('A/Sub').classList.contains('fpv-drop-first'));
+        assert.ok(h.row('A/Sub/deep.md').classList.contains('fpv-drop-group'));
+        assert.ok(!h.row('A/Sub/deep.md').classList.contains('fpv-drop-target'));
+        dragEvent(h, h.row('A/Sub/deep.md'), 'drop'); await settle();
+        assert.equal(h.el.querySelector('.fpv-drop-group'), null);
+        assert.ok(h.files.has('A/Sub/one.md'));
+        h.pin('A').click();
+        startDrag(h, 'A/Sub/one.md');
+        dragEvent(h, h.el.querySelector('[role="tree"]')!, 'drop'); await settle();
+        assert.ok(h.files.has('A/one.md'));
+    } finally { await h.close(); }
+});
+
+test('hidden parent folders remain accessible through shortcuts and support inline rename', async () => {
+    const h = await harness({ showParentFolders: false });
+    try {
+        assert.equal(h.plugin.data.showParentFolders, false);
+        assert.ok(h.row('A/one.md'));
+        assert.ok(!h.row('A/Sub'));
+        subtab(h, 'A/Sub').dispatchEvent(new h.dom.window.MouseEvent('contextmenu', { bubbles: true }));
+        Menu.last!.items.find(item => item.title === '重命名')!.action();
+        const input = h.el.querySelector<HTMLInputElement>('.fpv-input')!;
+        assert.ok(input); input.value = 'Renamed'; h.key(input, 'Enter'); await settle();
+        assert.ok(!h.row('A/Renamed'));
+        subtab(h, 'A/Renamed').click();
+        assert.ok(h.row('A/Renamed/deep.md'));
     } finally { await h.close(); }
 });

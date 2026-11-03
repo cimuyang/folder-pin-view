@@ -105,11 +105,10 @@
     overflow-x: hidden;
     overflow-y: auto;
     overscroll-behavior: contain;
-    scrollbar-width: thin;
+    scrollbar-width: none;
     mask-image: none;
 }
 .fpv-root.fpv-vertical .fpv-bar[hidden] { display: none; }
-.fpv-root.fpv-vertical .fpv-bar::-webkit-scrollbar { display: block; width: 3px; }
 .fpv-root.fpv-vertical .fpv-bar button.fpv-pin {
     width: 100%;
     max-width: 100%;
@@ -202,7 +201,15 @@
 }
 .fpv-root .fpv-drag-hint[hidden] { display: none; }
 .fpv-root .fpv-pin.drag-over { outline: 1px solid var(--interactive-accent); outline-offset: -1px; }
-.fpv-root .fpv-pin.fpv-drop-target, .fpv-root .fpv-row.fpv-drop-target { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
+.fpv-root .fpv-location:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
+.fpv-root .fpv-location span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fpv-root .fpv-location button { flex: none; }
+.fpv-root .fpv-row.fpv-drop-group:is(:hover, .is-active, .is-selected),
+.fpv-root .fpv-row.fpv-drop-group { background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary)); }
+.fpv-root .fpv-row.fpv-drop-group { border-radius: 0; }
+.fpv-root .fpv-row.fpv-drop-first { border-start-start-radius: 6px; border-start-end-radius: 6px; }
+.fpv-root .fpv-row.fpv-drop-last { border-end-start-radius: 6px; border-end-end-radius: 6px; }
+.fpv-root .fpv-pin.fpv-drop-target, .fpv-root .fpv-row.fpv-drop-target, .fpv-root [role="tree"].fpv-drop-target { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
 .fpv-root .fpv-pin.fpv-drop-invalid, .fpv-root .fpv-row.fpv-drop-invalid { outline: 2px solid var(--text-error); outline-offset: -2px; }
 .fpv-root .fpv-tree {
     --fpv-indent: max(16px, var(--nav-item-children-padding-start, 20px));

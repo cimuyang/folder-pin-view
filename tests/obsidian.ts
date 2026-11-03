@@ -73,6 +73,7 @@ export class ItemView {
         this.contentEl = document.createElement('div'); this.contentEl.className = 'view-content';
         container.append(this.contentEl); document.body.append(container);
     }
+    register(callback: () => void) { this.cleanup.push(callback); }
     registerDomEvent(el: HTMLElement, type: string, callback: EventListener, options?: any) {
         el.addEventListener(type, callback, options);
         this.cleanup.push(() => el.removeEventListener(type, callback, options));

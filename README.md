@@ -4,7 +4,7 @@
 
 Pin favorite folders, browse notes, and organize files with drag and drop in Obsidian.
 
-**2.2.8** · Obsidian **1.13.0+** · [MIT](LICENSE)
+**2.2.9** · Obsidian **1.13.0+** · [MIT](LICENSE)
 
 ![Folder Pin View — 横竖双视图 / Horizontal and vertical layouts](assets/folder-pin-view-overview.png)
 
@@ -44,18 +44,23 @@ To update, disable the plugin, replace the three files, **keep `data.json`**, th
 
 Folder search requires the Search core plugin. Canvas, Bases, and third-party actions depend on their respective plugins.
 
-## 2.2.8 更新 / What's new in 2.2.8
+## 2.2.9 更新 / What's new in 2.2.9
 
-- **层级细线**：统一缩进、线宽和像素对齐，行内重命名保持相同层级。  
-  **Thin hierarchy guides:** Consistent indentation, width, and pixel alignment, including inline renaming.
-- **顶部路径定位**：默认开启，支持临时浏览未固定目录、显示隐藏面板及加载休眠面板；关闭后恢复原生点击。  
-  **Header path navigation:** On by default, with temporary unpinned browsing, hidden/deferred pane handling, and native restoration when disabled.
-- **右键菜单**：创建功能前置，保留原生及第三方扩展；子目录入口支持新建、重命名、移动和删除。  
-  **Context menus:** Creation actions first, native and third-party integrations retained, and folder actions available on child shortcuts.
-- **文件夹拖动**：子目录入口可直接移动整个文件夹；支持边缘排序、中央移入、悬停预览／展开和边缘滚动。  
-  **Folder dragging:** Move entire folders from child shortcuts, with edge sorting, center drops, hover previews/expansion, and auto-scroll.
-- **布局与状态**：支持横竖布局、独立滚动和高度调整；完善移动后定位、跨面板拖放及取消清理。  
-  **Layout and state:** Horizontal/vertical layouts, independent scrolling, and resizing, with improved destination reveal and drag cleanup across panes.
+- **展开区拖放**：拖到展开的内容区时，高亮目标文件夹及其可见内容。拖到列表空白处可移入当前目录。
+
+  **Folder drop zones:** Drop into expanded folders with a highlight across the destination folder and its visible contents. Drop on empty list space to move into the current folder.
+- **隐藏重复子目录**：可关闭一级内容区里的子文件夹行，通过二级快捷栏进入。
+
+  **Cleaner parent lists:** Optionally hide duplicate subfolder rows while keeping their shortcuts available.
+- **竖版导航**：一级、二级快捷栏隐藏滑块，保留滚轮、触摸和键盘滚动。
+
+  **Vertical navigation:** Shortcut columns hide scrollbars and remain scrollable by wheel, touch, and keyboard.
+- **定位与整理**：临时浏览时显示当前路径和返回入口。「移动到…」优先列出最近成功移入的目录。
+
+  **Navigation and organization:** Temporary browsing shows the current path and a return action. **Move to…** prioritizes recent destinations.
+- **减少重复工作**：批量移动合并刷新，拖动时复用预检，后台更新按受影响目录刷新。
+
+  **Less repeated work:** Batch moves consolidate refreshes, drag previews reuse validation, and background refreshes are scoped to affected folders.
 
 更早版本见 [发布记录 / Earlier releases](https://github.com/cimuyang/folder-pin-view/releases)。
 
@@ -73,10 +78,6 @@ npm run build
 `npm run dev` 监听源码变化。可选浏览器检查：`node tests/browser-check.mjs`，需要 Playwright 和 Chromium；可用 `FPV_PLAYWRIGHT_MODULE`、`FPV_BROWSER_EXECUTABLE` 指定已有安装。
 
 `npm run dev` watches source changes. Optional browser QA: `node tests/browser-check.mjs` requires Playwright and Chromium; the two environment variables above can select existing installations.
-
-2.2.8 已通过类型检查、115 项回归测试、25 组浏览器检查和构建。浏览器使用演示数据；真实 Obsidian 桌面、手机和具体第三方插件仍需实测。
-
-Version 2.2.8 passed type checking, 115 regression tests, 25 browser checks, and the build. Browser checks use demo data; native Obsidian desktop/mobile and individual third-party integrations still need runtime testing.
 
 ## 隐私 / Privacy
 

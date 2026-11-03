@@ -48,21 +48,23 @@ export default class FolderPinPlugin extends Plugin {
             menu.addItem(item => item.setTitle(this.t(pinned ? 'unpin' : 'pin')).setIcon('pin')
                 .onClick(() => { void this.setPinned(file.path, !pinned); }));
         }));
-        this.registerEvent(this.app.vault.on('create', () => this.scheduleRefresh()));
+        this.registerEvent(this.app.vault.on('create', file => { this.vaultRevision++; this.scheduleRefresh(file); }));
         this.registerEvent(this.app.vault.on('delete', file => {
+            this.vaultRevision++;
             this.views().forEach(view => view.captureScroll());
             removePath(this.data, file.path);
             this.persist();
             this.refreshViews();
         }));
         this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
+            this.vaultRevision++;
             this.views().forEach(view => view.captureScroll());
             remapData(this.data, oldPath, file.path);
             this.persist();
-            this.refreshViews();
+            if (!this.moveBatches) this.refreshViews();
         }));
         this.registerEvent(this.app.vault.on('modify', file => {
-            if (file instanceof TFile && this.data.sortOrder.startsWith('mtime')) this.scheduleRefresh();
+            if (file instanceof TFile && this.data.sortOrder.startsWith('mtime')) this.scheduleRefresh(file);
         }));
         this.registerEvent(this.app.workspace.on('file-open', () => this.views().forEach(view => view.activeFileChanged())));
         this.registerEvent(this.app.workspace.on('active-leaf-change', () => this.views().forEach(view => view.activeFileChanged())));
@@ -144,6 +146,11 @@ export default class FolderPinPlugin extends Plugin {
         this.refreshViews();
         if (pinned) await this.activateView();
     }
+    private moveBatches = 0;
+    beginMoveBatch(): void { this.moveBatches++; }
+    endMoveBatch(): void {
+        if (--this.moveBatches === 0 && !this.stopping) this.refreshViews();
+    }
     refreshViews(): void { this.views().forEach(view => view.sync()); }
     setLayout(layout: PluginData['layout']): void {
         this.views().forEach(view => view.captureScroll());
@@ -156,11 +163,22 @@ export default class FolderPinPlugin extends Plugin {
         this.views().forEach(view => view.localize());
         this.persist();
     }
-    private scheduleRefresh(): void {
+    vaultRevision = 0;
+    recordMoveDestination(path: string): void {
+        this.data.recentMoveFolders = [path, ...this.data.recentMoveFolders.filter(item => item !== path)].slice(0, 5);
+        this.persist();
+    }
+    private pendingRefresh = new Set<TAbstractFile>();
+    private scheduleRefresh(file: TAbstractFile): void {
+        this.pendingRefresh.add(file);
         if (this.refreshTimer !== undefined) window.clearTimeout(this.refreshTimer);
         this.refreshTimer = window.setTimeout(() => {
             this.refreshTimer = undefined;
-            if (!this.stopping) this.views().forEach(view => view.renderTree());
+            const files = [...this.pendingRefresh];
+            this.pendingRefresh.clear();
+            if (!this.stopping) this.views().forEach(view => {
+                if (files.some(file => view.needsRefresh(file))) view.renderTree();
+            });
         }, 100);
     }
     persist = (): void => {
@@ -201,6 +219,8 @@ class FolderPinSettings extends PluginSettingTab {
                 control: { type: 'toggle', key: 'redirectBreadcrumbs' } },
             { name: this.plugin.t('showSubfolderBar'), desc: this.plugin.t('showSubfolderBarDesc'),
                 control: { type: 'toggle', key: 'showSubfolderBar' } },
+            { name: this.plugin.t('showParentFolders'), desc: this.plugin.t('showParentFoldersDesc'),
+                control: { type: 'toggle', key: 'showParentFolders' } },
             { name: this.plugin.t('layout'), desc: this.plugin.t('layoutDesc'),
                 control: { type: 'dropdown', key: 'layout', options: {
                     horizontal: this.plugin.t('horizontal'), vertical: this.plugin.t('vertical'),
@@ -212,6 +232,7 @@ class FolderPinSettings extends PluginSettingTab {
         if (key === 'autoReveal') return this.plugin.data.autoReveal;
         if (key === 'redirectBreadcrumbs') return this.plugin.data.redirectBreadcrumbs;
         if (key === 'showSubfolderBar') return this.plugin.data.showSubfolderBar;
+        if (key === 'showParentFolders') return this.plugin.data.showParentFolders;
         if (key === 'layout') return this.plugin.data.layout;
         return undefined;
     }
@@ -225,6 +246,10 @@ class FolderPinSettings extends PluginSettingTab {
             this.plugin.persist();
         } else if (key === 'layout') {
             this.plugin.setLayout(value === 'vertical' ? 'vertical' : 'horizontal');
+        } else if (key === 'showParentFolders') {
+            this.plugin.data.showParentFolders = value === true;
+            this.plugin.persist();
+            this.plugin.refreshViews();
         } else if (key === 'showSubfolderBar') {
             this.plugin.views().forEach(view => view.captureScroll());
             this.plugin.data.showSubfolderBar = value === true;
