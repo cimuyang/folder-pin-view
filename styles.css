@@ -1,5 +1,18 @@
-/* Native theme tokens; every rule is scoped to this view. */
+/* Folder Pin View 3.0 — Calm, tokenized, four-theme design system scoped to .fpv-root */
+
 .workspace-leaf-content[data-type="folder-pin-view"] .view-content.fpv-root {
+    --fpv-ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+    --fpv-indent: max(16px, var(--nav-item-children-padding-start, 18px));
+    --fpv-guide-color: color-mix(in srgb, var(--text-faint) 24%, transparent);
+    --fpv-hairline: color-mix(in srgb, var(--background-modifier-border) 65%, transparent);
+    --fpv-radius-pin: 7px;
+    --fpv-radius-sub: 6px;
+    --fpv-radius-row: 7px;
+    --fpv-radius-control: 8px;
+    --fpv-pin-h: 26px;
+    --fpv-sub-h: 24px;
+    --fpv-row-min-h: 28px;
+    position: relative;
     display: flex;
     flex-direction: column;
     height: 100%;
@@ -8,270 +21,1212 @@
     padding: 0;
     overflow: hidden;
 }
+
+.fpv-root [hidden] {
+    display: none !important;
+}
+
+/* Quiet 5-icon header */
 .fpv-root .fpv-toolbar {
     display: flex;
     flex: 0 0 auto;
     align-items: center;
     justify-content: center;
-    gap: 2px;
-    padding: 6px 8px 4px;
+    gap: 3px;
+    padding: 6px 10px 4px;
     flex-wrap: nowrap;
     min-width: 0;
 }
+
 .fpv-root button.fpv-tool {
-    --icon-size: var(--icon-m, 18px);
+    --icon-size: var(--icon-m, 17px);
     display: inline-flex;
     flex: 0 1 30px;
     align-items: center;
     justify-content: center;
     width: 30px;
     min-width: 0;
-    box-sizing: border-box;
     height: 28px;
+    box-sizing: border-box;
     padding: 5px;
     border: 0;
-    border-radius: var(--clickable-icon-radius, 4px);
+    border-radius: var(--clickable-icon-radius, 6px);
     background: transparent;
     box-shadow: none;
     color: var(--icon-color, var(--text-muted));
     cursor: var(--cursor, default);
+    transition: background-color 140ms var(--fpv-ease), color 140ms var(--fpv-ease), transform 110ms var(--fpv-ease);
 }
-.fpv-root button.fpv-tool:hover { background: var(--background-modifier-hover); color: var(--icon-color-hover, var(--text-normal)); }
-.fpv-root button.fpv-tool.is-active { background: var(--background-modifier-active-hover); color: var(--text-normal); }
-.fpv-root button.fpv-tool:disabled { opacity: 0.4; cursor: default; }
-.fpv-root .fpv-selection-bar {
-    display: flex;
-    flex: 0 0 auto;
-    align-items: center;
-    justify-content: space-between;
-    gap: 8px;
-    padding: 4px 10px;
-    font-size: var(--font-ui-small);
-    color: var(--text-muted);
-    border-bottom: 1px solid var(--background-modifier-border);
+
+.fpv-root button.fpv-tool:hover {
+    background: var(--background-modifier-hover);
+    color: var(--icon-color-hover, var(--text-normal));
 }
-.fpv-root .fpv-selection-bar[hidden] { display: none; }
-.fpv-root .fpv-selection-bar button { padding: 2px 8px; height: auto; font-size: inherit; }
-.fpv-root .fpv-tool svg { width: var(--icon-size); height: var(--icon-size); max-width: 100%; flex-shrink: 1; stroke-width: var(--icon-stroke, 1.75px); }
-/* Keep all six actions visible as the sidebar narrows, without resize handlers. */
+
+.fpv-root button.fpv-tool:active {
+    transform: scale(0.94);
+}
+
+.fpv-root button.fpv-tool.is-active {
+    background: var(--background-modifier-active-hover, var(--background-modifier-hover));
+    color: var(--text-normal);
+}
+
+.fpv-root button.fpv-tool:disabled {
+    opacity: 0.35;
+    cursor: default;
+    transform: none;
+}
+
+.fpv-root .fpv-tool svg {
+    width: var(--icon-size);
+    height: var(--icon-size);
+    max-width: 100%;
+    flex-shrink: 1;
+    stroke-width: var(--icon-stroke, 1.7px);
+}
+
 @container fpv (max-width: 205px) {
     .fpv-root .fpv-toolbar { gap: 1px; padding-inline: 4px; }
     .fpv-root button.fpv-tool { padding-inline: 3px; }
 }
+
 @container fpv (max-width: 175px) {
     .fpv-root .fpv-toolbar { gap: 0; padding-inline: 2px; }
-    .fpv-root button.fpv-tool { --icon-size: 16px; padding-inline: 2px; }
+    .fpv-root button.fpv-tool { --icon-size: 15px; padding-inline: 2px; }
 }
+
+/* Navigation regions (horizontal & vertical) */
+.fpv-root .fpv-navigation {
+    display: flex;
+    flex: 0 0 auto;
+    flex-direction: column;
+    gap: 4px;
+    padding: 2px 8px 4px;
+    min-height: 0;
+    min-width: 0;
+}
+
+.fpv-root .fpv-column {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    min-height: 0;
+}
+
 .fpv-root .fpv-bar {
     display: flex;
     flex: 0 0 auto;
     align-items: center;
     gap: 3px;
     min-width: 0;
-    padding: 4px 8px 7px;
+    padding: 2px;
     overflow-x: auto;
     overscroll-behavior-x: contain;
     scrollbar-width: none;
     --fpv-fade-start: #000;
     --fpv-fade-end: #000;
-    mask-image: linear-gradient(to right, var(--fpv-fade-start), #000 10px, #000 calc(100% - 10px), var(--fpv-fade-end));
+    mask-image: linear-gradient(to right, var(--fpv-fade-start), #000 12px, #000 calc(100% - 12px), var(--fpv-fade-end));
 }
-.fpv-root .fpv-navigation { display: flex; flex: 0 0 auto; flex-direction: column; min-height: 0; min-width: 0; }
-.fpv-root .fpv-column { display: flex; flex-direction: column; min-width: 0; min-height: 0; }
-.fpv-root .fpv-navigation[hidden], .fpv-root .fpv-column[hidden], .fpv-root .fpv-separator[hidden],
-.fpv-root .fpv-child-empty[hidden] { display: none; }
-.fpv-root .fpv-child-empty, .fpv-root .fpv-separator { display: none; }
-.fpv-root.fpv-vertical .fpv-navigation {
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
-    flex: 0 0 var(--fpv-navigation-height, 36%);
-    max-height: 60%;
-    padding: 2px 6px 0;
+
+.fpv-root .fpv-bar::-webkit-scrollbar {
+    display: none;
 }
-.fpv-root.fpv-vertical .fpv-navigation[hidden] { display: none; }
-.fpv-root.fpv-vertical .fpv-navigation.fpv-single-column { grid-template-columns: minmax(0, 1fr); }
-.fpv-root.fpv-vertical .fpv-child-column { border-left: 1px solid var(--background-modifier-border); }
-.fpv-root.fpv-vertical .fpv-child-empty { display: block; padding: 6px 8px; color: var(--text-faint); font-size: var(--font-ui-small, 13px); }
-.fpv-root.fpv-vertical .fpv-child-empty[hidden] { display: none; }
-.fpv-root.fpv-vertical .fpv-bar {
-    flex: 1 1 0;
-    flex-direction: column;
-    align-items: stretch;
-    gap: 2px;
-    min-height: 0;
-    padding: 2px 4px 5px;
-    margin: 0;
-    border: 0;
-    overflow-x: hidden;
-    overflow-y: auto;
-    overscroll-behavior: contain;
-    scrollbar-width: none;
-    mask-image: none;
-}
-.fpv-root.fpv-vertical .fpv-bar[hidden] { display: none; }
-.fpv-root.fpv-vertical .fpv-bar button.fpv-pin {
-    width: 100%;
-    max-width: 100%;
-    height: 29px;
-    padding: 4px 8px;
-    text-align: start;
-    font-size: var(--font-ui-small, 13px);
-}
-.fpv-root.fpv-vertical .fpv-bar button.fpv-pin.is-active { box-shadow: inset 2px 0 0 var(--interactive-accent); }
-.fpv-root .fpv-pin.is-drag-preview { background: var(--background-modifier-hover); }
-.fpv-root.fpv-vertical .fpv-separator {
-    display: flex;
-    flex: 0 0 9px;
-    align-items: center;
-    justify-content: center;
-    margin: 0 8px;
-    cursor: row-resize;
-    touch-action: none;
-    outline: none;
-}
-.fpv-root.fpv-vertical .fpv-separator[hidden] { display: none; }
-.fpv-root.fpv-vertical .fpv-separator::before {
-    content: '';
-    height: 1px;
-    width: 100%;
-    background: var(--background-modifier-border);
-}
-.fpv-root .fpv-separator:hover::before, .fpv-root .fpv-separator:focus-visible::before,
-.fpv-root.fpv-resizing .fpv-separator::before { background: var(--interactive-accent); height: 2px; }
-.fpv-root.fpv-resizing, .fpv-root.fpv-resizing * { cursor: row-resize; user-select: none; }
-.fpv-root .fpv-bar::-webkit-scrollbar { display: none; }
-.fpv-root .fpv-bar[hidden] { display: none; }
-.fpv-root .fpv-subfolder-bar {
-    padding-top: 0;
-    padding-bottom: 6px;
-    border-bottom: 1px solid var(--background-modifier-border);
-    margin-bottom: 3px;
-}
-.fpv-root .fpv-subfolder-bar button.fpv-pin { height: 25px; font-size: var(--font-ui-smaller, 12px); }
-.fpv-root .fpv-subfolder-bar button.fpv-pin.is-active { box-shadow: inset 0 -1px 0 var(--interactive-accent); }
+
 .fpv-root .fpv-bar.has-before { --fpv-fade-start: transparent; }
 .fpv-root .fpv-bar.has-after { --fpv-fade-end: transparent; }
-.fpv-root button.fpv-pin {
-    display: block;
+
+.fpv-root button.fpv-pin,
+.fpv-root button.fpv-pin-add {
+    position: relative;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 5px;
     flex: 0 0 auto;
-    max-width: min(170px, 75%);
-    height: 27px;
+    max-width: min(176px, 76%);
+    height: var(--fpv-pin-h);
     min-height: 0;
-    padding: 3px 9px;
+    padding: 0 10px;
     overflow: hidden;
     border: 0;
-    border-radius: var(--radius-s, 4px);
+    border-radius: var(--fpv-radius-pin);
     background: transparent;
     box-shadow: none;
     color: var(--text-muted);
     font: inherit;
     font-size: var(--font-ui-small, 13px);
     font-weight: var(--font-normal, 400);
-    line-height: 21px;
-    text-overflow: ellipsis;
+    line-height: 1.3;
     white-space: nowrap;
     cursor: var(--cursor, default);
+    transition: background-color 140ms var(--fpv-ease), color 140ms var(--fpv-ease), box-shadow 140ms var(--fpv-ease), transform 110ms var(--fpv-ease);
 }
-.fpv-root button.fpv-pin:hover { background: var(--background-modifier-hover); color: var(--text-normal); }
-.fpv-root button.fpv-pin.is-active {
-    color: var(--nav-item-color-active, var(--text-normal));
-    background: var(--nav-item-background-active, var(--background-modifier-hover));
-    font-weight: var(--font-semibold, 600);
-    box-shadow: inset 0 -2px 0 var(--interactive-accent);
+
+.fpv-root .fpv-pin-label {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
 }
-.fpv-root .fpv-pin.is-dragging { opacity: 0.45; }
-.fpv-root .fpv-pin.fpv-drag-source { position: absolute; left: -10000px; width: 1px; height: 1px; pointer-events: none; }
-.fpv-root .fpv-pin.fpv-insert-before { box-shadow: inset 2px 0 var(--interactive-accent); }
-.fpv-root .fpv-pin.fpv-insert-after { box-shadow: inset -2px 0 var(--interactive-accent); }
-.fpv-root.fpv-vertical .fpv-pin.fpv-insert-before { box-shadow: inset 0 2px var(--interactive-accent); }
-.fpv-root.fpv-vertical .fpv-pin.fpv-insert-after { box-shadow: inset 0 -2px var(--interactive-accent); }
-.fpv-root .fpv-drag-hint {
-    position: fixed;
-    z-index: 1000;
-    max-width: min(320px, calc(100vw - 16px));
-    padding: 5px 9px;
-    border: 1px solid var(--background-modifier-border);
-    border-radius: var(--radius-s, 4px);
-    background: var(--background-primary);
+
+.fpv-root button.fpv-pin:hover,
+.fpv-root button.fpv-pin-add:hover {
+    background: var(--background-modifier-hover);
     color: var(--text-normal);
-    box-shadow: var(--shadow-s);
-    font-size: var(--font-ui-smaller, 12px);
-    overflow-wrap: anywhere;
-    pointer-events: none;
 }
-.fpv-root .fpv-drag-hint[hidden] { display: none; }
-.fpv-root .fpv-pin.drag-over { outline: 1px solid var(--interactive-accent); outline-offset: -1px; }
-.fpv-root .fpv-location:not([hidden]) { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px; font-size: var(--font-ui-smaller); color: var(--text-muted); }
-.fpv-root .fpv-location span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fpv-root .fpv-location button { flex: none; }
-.fpv-root .fpv-row.fpv-drop-group:is(:hover, .is-active, .is-selected),
-.fpv-root .fpv-row.fpv-drop-group { background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary)); }
-.fpv-root .fpv-row.fpv-drop-group { border-radius: 0; }
-.fpv-root .fpv-row.fpv-drop-first { border-start-start-radius: 6px; border-start-end-radius: 6px; }
-.fpv-root .fpv-row.fpv-drop-last { border-end-start-radius: 6px; border-end-end-radius: 6px; }
-.fpv-root .fpv-pin.fpv-drop-target, .fpv-root .fpv-row.fpv-drop-target, .fpv-root [role="tree"].fpv-drop-target { outline: 2px solid var(--interactive-accent); outline-offset: -2px; }
-.fpv-root .fpv-pin.fpv-drop-invalid, .fpv-root .fpv-row.fpv-drop-invalid { outline: 2px solid var(--text-error); outline-offset: -2px; }
+
+.fpv-root button.fpv-pin:active,
+.fpv-root button.fpv-pin-add:active {
+    transform: scale(0.97);
+}
+
+.fpv-root button.fpv-pin.is-active {
+    color: var(--text-normal);
+    font-weight: 560;
+}
+
+.fpv-root button.fpv-pin-add {
+    padding: 0 7px;
+    opacity: 0.6;
+}
+
+.fpv-root button.fpv-pin-add:hover {
+    opacity: 1;
+}
+
+.fpv-root button.fpv-pin-add.is-empty-cta {
+    padding: 0 10px;
+    opacity: 0.85;
+    font-size: var(--font-ui-smaller, 12px);
+}
+
+.fpv-root button.fpv-pin-add svg {
+    width: 13px;
+    height: 13px;
+    flex-shrink: 0;
+}
+
+.fpv-root .fpv-subfolder-bar button.fpv-pin {
+    height: var(--fpv-sub-h);
+    padding: 0 8px;
+    font-size: var(--font-ui-smaller, 12px);
+    border-radius: var(--fpv-radius-sub);
+}
+
+/* Optional lightweight pin markers (color dot / icon) */
+.fpv-root .fpv-pin-marker {
+    display: inline-flex;
+    flex: 0 0 auto;
+    align-items: center;
+    justify-content: center;
+    color: var(--fpv-marker-color, currentColor);
+    opacity: 0.86;
+}
+
+.fpv-root .fpv-pin-marker svg {
+    width: 13px;
+    height: 13px;
+    stroke-width: 1.9px;
+}
+
+.fpv-root .fpv-pin-dot {
+    width: 6px;
+    height: 6px;
+    border-radius: 999px;
+    background: var(--fpv-marker-color, var(--interactive-accent));
+    opacity: 0.92;
+}
+
+.fpv-root [data-color="slate"], .fpv-color-swatch[data-color="slate"] { --fpv-marker-color: #6e7a8a; }
+.fpv-root [data-color="blue"], .fpv-color-swatch[data-color="blue"] { --fpv-marker-color: #4c82c3; }
+.fpv-root [data-color="teal"], .fpv-color-swatch[data-color="teal"] { --fpv-marker-color: #36938c; }
+.fpv-root [data-color="green"], .fpv-color-swatch[data-color="green"] { --fpv-marker-color: #4f9668; }
+.fpv-root [data-color="amber"], .fpv-color-swatch[data-color="amber"] { --fpv-marker-color: #c28538; }
+.fpv-root [data-color="coral"], .fpv-color-swatch[data-color="coral"] { --fpv-marker-color: #c9684e; }
+.fpv-root [data-color="rose"], .fpv-color-swatch[data-color="rose"] { --fpv-marker-color: #b85d82; }
+.fpv-root [data-color="violet"], .fpv-color-swatch[data-color="violet"] { --fpv-marker-color: #7d6ac2; }
+
+.theme-dark .fpv-root [data-color="slate"], .theme-dark .fpv-color-swatch[data-color="slate"] { --fpv-marker-color: #8f9cad; }
+.theme-dark .fpv-root [data-color="blue"], .theme-dark .fpv-color-swatch[data-color="blue"] { --fpv-marker-color: #6ea3e3; }
+.theme-dark .fpv-root [data-color="teal"], .theme-dark .fpv-color-swatch[data-color="teal"] { --fpv-marker-color: #54b5ad; }
+.theme-dark .fpv-root [data-color="green"], .theme-dark .fpv-color-swatch[data-color="green"] { --fpv-marker-color: #6db885; }
+.theme-dark .fpv-root [data-color="amber"], .theme-dark .fpv-color-swatch[data-color="amber"] { --fpv-marker-color: #dba053; }
+.theme-dark .fpv-root [data-color="coral"], .theme-dark .fpv-color-swatch[data-color="coral"] { --fpv-marker-color: #e0836a; }
+.theme-dark .fpv-root [data-color="rose"], .theme-dark .fpv-color-swatch[data-color="rose"] { --fpv-marker-color: #d47a9e; }
+.theme-dark .fpv-root [data-color="violet"], .theme-dark .fpv-color-swatch[data-color="violet"] { --fpv-marker-color: #a38fe6; }
+
+/* Optional quiet note counts */
+.fpv-root .fpv-count {
+    flex: 0 0 auto;
+    margin-left: auto;
+    padding-left: 4px;
+    color: var(--text-faint);
+    font-size: 11px;
+    font-weight: 450;
+    font-variant-numeric: tabular-nums;
+    opacity: 0.78;
+}
+
+.fpv-root button.fpv-pin .fpv-count {
+    margin-left: 2px;
+    padding-left: 0;
+    font-size: 10.5px;
+    opacity: 0.65;
+}
+
+/* Vertical two-column layout with edge feathering */
+.fpv-root.fpv-vertical .fpv-navigation {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    gap: 5px;
+    flex: 0 0 var(--fpv-navigation-height, 36%);
+    max-height: 60%;
+    padding: 4px 8px 2px;
+}
+
+.fpv-root.fpv-vertical .fpv-navigation.fpv-single-column {
+    grid-template-columns: minmax(0, 1fr);
+}
+
+.fpv-root.fpv-vertical .fpv-bar {
+    flex: 1 1 0;
+    flex-direction: column;
+    align-items: stretch;
+    gap: 2px;
+    min-height: 0;
+    padding: 4px;
+    overflow-x: hidden;
+    overflow-y: auto;
+    overscroll-behavior: contain;
+    --fpv-fade-start: #000;
+    --fpv-fade-end: #000;
+    mask-image: linear-gradient(to bottom, var(--fpv-fade-start), #000 12px, #000 calc(100% - 12px), var(--fpv-fade-end));
+}
+
+.fpv-root.fpv-vertical .fpv-bar.has-before { --fpv-fade-start: transparent; }
+.fpv-root.fpv-vertical .fpv-bar.has-after { --fpv-fade-end: transparent; }
+
+.fpv-root.fpv-vertical .fpv-bar button.fpv-pin,
+.fpv-root.fpv-vertical .fpv-bar button.fpv-pin-add {
+    width: 100%;
+    max-width: 100%;
+    height: 28px;
+    padding: 0 9px;
+    text-align: start;
+    justify-content: flex-start;
+    font-size: var(--font-ui-small, 13px);
+}
+
+.fpv-root.fpv-vertical .fpv-bar button.fpv-pin .fpv-count {
+    margin-left: auto;
+}
+
+/* Invisible hairline separator with centered micro pill handle */
+.fpv-root .fpv-separator {
+    display: none;
+}
+
+.fpv-root.fpv-vertical .fpv-separator {
+    position: relative;
+    display: flex;
+    flex: 0 0 10px;
+    align-items: center;
+    justify-content: center;
+    margin: 0 10px;
+    cursor: row-resize;
+    touch-action: none;
+    outline: none;
+}
+
+.fpv-root.fpv-vertical .fpv-separator::before {
+    content: '';
+    height: 1px;
+    width: 100%;
+    background: var(--fpv-hairline);
+    opacity: 0.45;
+    transition: opacity 160ms var(--fpv-ease);
+}
+
+.fpv-root.fpv-vertical .fpv-separator::after {
+    content: '';
+    position: absolute;
+    width: 32px;
+    height: 3px;
+    border-radius: 999px;
+    background: var(--text-faint);
+    opacity: 0;
+    transform: scaleX(0.6);
+    transition: opacity 180ms var(--fpv-ease), transform 180ms var(--fpv-ease), background-color 180ms var(--fpv-ease);
+}
+
+.fpv-root .fpv-separator:hover::before,
+.fpv-root .fpv-separator:focus-visible::before,
+.fpv-root.fpv-resizing .fpv-separator::before {
+    opacity: 0.15;
+}
+
+.fpv-root .fpv-separator:hover::after,
+.fpv-root .fpv-separator:focus-visible::after,
+.fpv-root.fpv-resizing .fpv-separator::after {
+    opacity: 0.85;
+    transform: scaleX(1);
+}
+
+.fpv-root.fpv-resizing .fpv-separator::after {
+    background: var(--interactive-accent);
+}
+
+.fpv-root.fpv-resizing,
+.fpv-root.fpv-resizing * {
+    cursor: row-resize;
+    user-select: none;
+}
+
+/* Temporary unpinned breadcrumb bar with quick pin CTA */
+.fpv-root .fpv-location {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 4px;
+    padding: 3px 10px 4px;
+    font-size: var(--font-ui-smaller, 12px);
+    color: var(--text-muted);
+}
+
+.fpv-root .fpv-location-back,
+.fpv-root .fpv-location-pin {
+    flex: 0 0 auto;
+    width: 22px;
+    height: 22px;
+    padding: 3px;
+    border-radius: 5px;
+    color: var(--text-muted);
+}
+
+.fpv-root .fpv-location-back svg,
+.fpv-root .fpv-location-pin svg {
+    width: 13px;
+    height: 13px;
+}
+
+.fpv-root .fpv-location-pin:hover {
+    color: var(--interactive-accent);
+}
+
+.fpv-root .fpv-location-crumbs {
+    display: flex;
+    flex: 1 1 0;
+    align-items: center;
+    gap: 2px;
+    min-width: 0;
+    overflow-x: auto;
+    scrollbar-width: none;
+}
+
+.fpv-root .fpv-location-crumbs::-webkit-scrollbar { display: none; }
+
+.fpv-root button.fpv-crumb {
+    flex: 0 0 auto;
+    height: 20px;
+    padding: 0 5px;
+    border: 0;
+    border-radius: 4px;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--font-ui-smaller, 12px);
+    cursor: var(--cursor, default);
+}
+
+.fpv-root button.fpv-crumb:hover {
+    background: var(--background-modifier-hover);
+    color: var(--text-normal);
+}
+
+.fpv-root button.fpv-crumb.is-current {
+    color: var(--text-normal);
+    font-weight: 500;
+}
+
+.fpv-root .fpv-crumb-sep {
+    color: var(--text-faint);
+    user-select: none;
+}
+
+/* Inline quick filter */
+.fpv-root .fpv-filter {
+    display: flex;
+    flex: 0 0 auto;
+    align-items: center;
+    gap: 5px;
+    margin: 2px 10px 4px;
+    padding: 0 6px 0 8px;
+    height: 28px;
+    border-radius: var(--fpv-radius-control);
+    background: color-mix(in srgb, var(--text-normal) 5%, transparent);
+    border: 1px solid transparent;
+    transition: border-color 140ms var(--fpv-ease), background-color 140ms var(--fpv-ease);
+}
+
+.fpv-root .fpv-filter:focus-within {
+    background: var(--background-primary);
+    border-color: color-mix(in srgb, var(--interactive-accent) 45%, transparent);
+}
+
+.fpv-root .fpv-filter-icon {
+    display: inline-flex;
+    color: var(--text-faint);
+}
+
+.fpv-root .fpv-filter-icon svg {
+    width: 13px;
+    height: 13px;
+}
+
+.fpv-root input.fpv-filter-input {
+    flex: 1 1 0;
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    box-shadow: none;
+    color: var(--text-normal);
+    font-size: var(--font-ui-small, 13px);
+}
+
+.fpv-root input.fpv-filter-input:focus {
+    outline: none;
+    box-shadow: none;
+}
+
+.fpv-root .fpv-filter-count {
+    flex: 0 0 auto;
+    padding: 0 4px;
+    color: var(--text-faint);
+    font-size: 11px;
+    font-variant-numeric: tabular-nums;
+}
+
+.fpv-root button.fpv-filter-btn {
+    width: 20px;
+    height: 20px;
+    padding: 2px;
+    border-radius: 5px;
+    color: var(--text-muted);
+}
+
+.fpv-root button.fpv-filter-btn svg {
+    width: 13px;
+    height: 13px;
+}
+
+/* Tree list */
 .fpv-root .fpv-tree {
-    --fpv-indent: max(16px, var(--nav-item-children-padding-start, 20px));
-    --fpv-guide-color: var(--nav-indentation-guide-color, var(--background-modifier-border));
     flex: 1 1 0;
     min-height: 0;
-    padding: 2px 8px 10px;
+    padding: 4px 8px 16px;
     overflow-y: auto;
     overflow-x: hidden;
     scrollbar-gutter: stable;
     overflow-anchor: none;
 }
+
+.fpv-root:has(.fpv-action-island:not([hidden])) .fpv-tree {
+    padding-bottom: 58px;
+}
+
 .fpv-root .fpv-row {
     position: relative;
     display: flex;
     align-items: center;
-    gap: 4px;
-    min-height: 27px;
-    margin: 0;
-    padding: 3px 8px 3px calc(5px + var(--fpv-depth, 0) * var(--fpv-indent));
-    border-radius: var(--nav-item-radius, 4px);
+    gap: 5px;
+    min-height: var(--fpv-row-min-h);
+    margin: 1px 0;
+    padding: 3px 8px 3px calc(6px + var(--fpv-depth, 0) * var(--fpv-indent));
+    border-radius: var(--fpv-radius-row);
     color: var(--nav-item-color, var(--text-muted));
     font-size: var(--nav-item-size, var(--font-ui-small, 13px));
     font-weight: var(--nav-item-weight, 400);
-    line-height: 1.5;
+    line-height: 1.45;
     cursor: var(--cursor, default);
     user-select: none;
+    transition: background-color 120ms ease, color 120ms ease, box-shadow 120ms ease;
 }
-.fpv-root .fpv-row:hover { background: var(--nav-item-background-hover, var(--background-modifier-hover)); color: var(--nav-item-color-hover, var(--text-normal)); }
-.fpv-root .fpv-row.is-active { background: var(--nav-item-background-active, var(--background-modifier-hover)); color: var(--nav-item-color-active, var(--text-normal)); }
-.fpv-root .fpv-row.is-selected { background: var(--nav-item-background-selected, var(--background-modifier-hover)); color: var(--nav-item-color-selected, var(--text-normal)); }
-.fpv-root .fpv-row.is-dragging { opacity: 0.45; }
-.fpv-root .fpv-arrow { display: flex; flex: 0 0 14px; width: 14px; color: var(--nav-collapse-icon-color, var(--text-faint)); }
-.fpv-root .fpv-arrow svg { width: 14px; height: 14px; stroke-width: 2px; }
-.fpv-root .fpv-row[aria-expanded="true"] > .fpv-arrow { transform: rotate(90deg); }
-.fpv-root .fpv-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.fpv-root .fpv-tool:focus-visible,
-.fpv-root .fpv-pin:focus-visible,
-.fpv-root .fpv-row:focus-visible { outline: 2px solid var(--background-modifier-border-focus, var(--interactive-accent)); outline-offset: -2px; }
-.fpv-root .fpv-empty { padding: 14px 8px; color: var(--text-muted); font-size: var(--font-ui-small, 13px); line-height: 1.6; }
-.fpv-root .fpv-hint { color: var(--text-faint); padding-top: 4px; }
+
+.fpv-root .fpv-row:hover {
+    background: var(--nav-item-background-hover, var(--background-modifier-hover));
+    color: var(--nav-item-color-hover, var(--text-normal));
+}
+
+.fpv-root .fpv-row.is-active {
+    background: var(--nav-item-background-active, var(--background-modifier-hover));
+    color: var(--nav-item-color-active, var(--text-normal));
+    font-weight: 520;
+}
+
+.fpv-root .fpv-row.is-selected {
+    background: color-mix(in srgb, var(--interactive-accent) 13%, transparent);
+    color: var(--text-normal);
+}
+
+.fpv-root .fpv-row.is-dragging,
+.fpv-root .fpv-pin.is-dragging {
+    opacity: 0.42;
+}
+
+.fpv-root .fpv-pin.fpv-drag-source {
+    position: absolute;
+    left: -10000px;
+    width: 1px;
+    height: 1px;
+    pointer-events: none;
+}
+
+.fpv-root .fpv-arrow {
+    display: flex;
+    flex: 0 0 14px;
+    width: 14px;
+    align-items: center;
+    justify-content: center;
+    color: var(--nav-collapse-icon-color, var(--text-faint));
+    transition: transform 160ms var(--fpv-ease), color 140ms ease;
+}
+
+.fpv-root .fpv-arrow svg {
+    width: 13px;
+    height: 13px;
+    stroke-width: 2px;
+}
+
+.fpv-root .fpv-row[aria-expanded="true"] > .fpv-arrow {
+    transform: rotate(90deg);
+}
+
+.fpv-root .fpv-name {
+    flex: 1 1 auto;
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+}
+
+.fpv-root mark.fpv-match {
+    background: color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+    color: inherit;
+    border-radius: 3px;
+    padding: 0 1px;
+}
+
+.fpv-root .fpv-ext {
+    flex: 0 0 auto;
+    padding: 1px 5px;
+    border-radius: 4px;
+    background: color-mix(in srgb, var(--text-normal) 6%, transparent);
+    color: var(--text-faint);
+    font-size: 10px;
+    font-weight: 500;
+    letter-spacing: 0.04em;
+    line-height: 1.4;
+}
+
+.fpv-root .fpv-subpath {
+    flex: 0 1 42%;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    color: var(--text-faint);
+    font-size: var(--font-ui-smaller, 11px);
+}
+
+.fpv-root .fpv-pin-badge {
+    display: inline-flex;
+    flex: 0 0 auto;
+    color: var(--text-faint);
+    opacity: 0.55;
+}
+
+.fpv-root .fpv-pin-badge svg {
+    width: 12px;
+    height: 12px;
+}
+
+.fpv-root .fpv-pinned-divider {
+    height: 1px;
+    margin: 5px 10px;
+    background: var(--fpv-hairline);
+    opacity: 0.5;
+}
+
+/* Serene subfolder launcher when parent has only subfolders */
+.fpv-root .fpv-subfolders-empty {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 10px;
+    padding: 24px 12px;
+    text-align: center;
+}
+
+.fpv-root .fpv-subfolders-empty-label {
+    color: var(--text-faint);
+    font-size: var(--font-ui-smaller, 12px);
+}
+
+.fpv-root .fpv-empty-chips {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 6px;
+}
+
+.fpv-root button.fpv-empty-chip {
+    height: 26px;
+    padding: 0 10px;
+    border: 1px solid var(--fpv-hairline);
+    border-radius: 999px;
+    background: transparent;
+    color: var(--text-muted);
+    font: inherit;
+    font-size: var(--font-ui-smaller, 12px);
+    cursor: var(--cursor, default);
+    transition: background-color 140ms var(--fpv-ease), color 140ms var(--fpv-ease), border-color 140ms var(--fpv-ease);
+}
+
+.fpv-root button.fpv-empty-chip:hover {
+    background: var(--background-modifier-hover);
+    border-color: color-mix(in srgb, var(--interactive-accent) 40%, transparent);
+    color: var(--text-normal);
+}
+
+/* CSS indentation guides */
 .fpv-root .fpv-guide {
     position: absolute;
     inset-block: 0;
     left: calc(12px + var(--fpv-guide-level) * var(--fpv-indent));
     width: var(--fpv-guide-width, 1px);
-    border: 0;
-    box-shadow: none;
-    opacity: 1;
     background: var(--fpv-guide-color);
     pointer-events: none;
+    transition: background-color 180ms ease;
 }
-.fpv-root .fpv-editor-row { position: relative; padding: 2px 5px 5px calc(23px + var(--fpv-depth, 0) * var(--fpv-indent)); }
-.fpv-root input.fpv-input { width: 100%; height: 28px; font-size: var(--font-ui-small, 13px); }
-.fpv-root .fpv-input-message { padding: 4px 0 0; color: var(--text-muted); font-size: var(--font-ui-smaller, 12px); line-height: 1.4; overflow-wrap: anywhere; }
-.fpv-root .fpv-input[aria-invalid="true"] { border-color: var(--text-error); }
-.fpv-root .fpv-input[aria-invalid="true"] + .fpv-input-message { color: var(--text-error); }
-.fpv-root .fpv-row[hidden], .fpv-root .fpv-empty[hidden] { display: none; }
+
+.fpv-root .fpv-tree:hover .fpv-guide {
+    --fpv-guide-color: color-mix(in srgb, var(--text-faint) 38%, transparent);
+}
+
+/* Focus rings */
+.fpv-root .fpv-tool:focus-visible,
+.fpv-root .fpv-pin:focus-visible,
+.fpv-root .fpv-pin-add:focus-visible,
+.fpv-root .fpv-row:focus-visible,
+.fpv-root .fpv-crumb:focus-visible,
+.fpv-root .fpv-empty-chip:focus-visible {
+    outline: 2px solid var(--background-modifier-border-focus, var(--interactive-accent));
+    outline-offset: -2px;
+}
+
+.fpv-root .fpv-empty {
+    padding: 20px 12px;
+    text-align: center;
+    color: var(--text-faint);
+    font-size: var(--font-ui-smaller, 12px);
+}
+
+/* Inline rename editors */
+.fpv-root .fpv-editor-row {
+    position: relative;
+    padding: 2px 6px 3px calc(24px + var(--fpv-depth, 0) * var(--fpv-indent));
+}
+
+.fpv-root .fpv-chip-editor {
+    flex: 0 0 auto;
+    min-width: 90px;
+    max-width: 170px;
+}
+
+.fpv-root.fpv-vertical .fpv-chip-editor {
+    width: 100%;
+    max-width: 100%;
+}
+
+.fpv-root input.fpv-input,
+.fpv-new-folder-modal input.fpv-input {
+    width: 100%;
+    height: 28px;
+    padding: 2px 8px;
+    border-radius: 6px;
+    font-size: var(--font-ui-small, 13px);
+}
+
+.fpv-root .fpv-input-message,
+.fpv-new-folder-modal .fpv-input-message {
+    padding: 3px 2px 0;
+    color: var(--text-error);
+    font-size: var(--font-ui-smaller, 11px);
+    line-height: 1.35;
+    overflow-wrap: anywhere;
+}
+
+.fpv-root .fpv-input[aria-invalid="true"],
+.fpv-new-folder-modal .fpv-input[aria-invalid="true"] {
+    border-color: var(--text-error);
+}
+
+/* Drag & Drop indicators (zero !important) */
+.fpv-root .fpv-pin.is-drag-preview {
+    background: var(--background-modifier-hover);
+}
+
+.fpv-root[data-fpv-theme] button.fpv-pin.fpv-insert-before {
+    box-shadow: inset 2.5px 0 0 var(--interactive-accent);
+}
+
+.fpv-root[data-fpv-theme] button.fpv-pin.fpv-insert-after {
+    box-shadow: inset -2.5px 0 0 var(--interactive-accent);
+}
+
+.fpv-root[data-fpv-theme].fpv-vertical button.fpv-pin.fpv-insert-before {
+    box-shadow: inset 0 2.5px 0 var(--interactive-accent);
+}
+
+.fpv-root[data-fpv-theme].fpv-vertical button.fpv-pin.fpv-insert-after {
+    box-shadow: inset 0 -2.5px 0 var(--interactive-accent);
+}
+
+.fpv-root .fpv-row.fpv-drop-group:is(:hover, .is-active, .is-selected),
+.fpv-root .fpv-row.fpv-drop-group {
+    background: color-mix(in srgb, var(--interactive-accent) 12%, var(--background-primary));
+    border-radius: 0;
+}
+
+.fpv-root .fpv-row.fpv-drop-first {
+    border-start-start-radius: var(--fpv-radius-row);
+    border-start-end-radius: var(--fpv-radius-row);
+}
+
+.fpv-root .fpv-row.fpv-drop-last {
+    border-end-start-radius: var(--fpv-radius-row);
+    border-end-end-radius: var(--fpv-radius-row);
+}
+
+.fpv-root .fpv-pin.fpv-drop-target,
+.fpv-root .fpv-pin-add.fpv-drop-target,
+.fpv-root .fpv-parent-bar.fpv-drop-target,
+.fpv-root .fpv-row.fpv-drop-target,
+.fpv-root [role="tree"].fpv-drop-target {
+    outline: 1.5px solid var(--interactive-accent);
+    outline-offset: -2px;
+}
+
+.fpv-root .fpv-pin.fpv-drop-invalid,
+.fpv-root .fpv-row.fpv-drop-invalid {
+    outline: 1.5px solid var(--text-error);
+    outline-offset: -2px;
+}
+
+/* Floating Glass Action Island */
+.fpv-root .fpv-action-island {
+    position: absolute;
+    bottom: 12px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: 20;
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    padding: 4px 6px 4px 10px;
+    border-radius: 999px;
+    background: color-mix(in srgb, var(--background-primary) 82%, transparent);
+    border: 1px solid color-mix(in srgb, var(--background-modifier-border) 80%, transparent);
+    box-shadow: 0 8px 24px rgb(0 0 0 / 0.14), 0 1px 3px rgb(0 0 0 / 0.08);
+    backdrop-filter: blur(16px) saturate(160%);
+    -webkit-backdrop-filter: blur(16px) saturate(160%);
+    animation: fpv-island-in 180ms var(--fpv-ease);
+}
+
+@keyframes fpv-island-in {
+    from { opacity: 0; transform: translate(-50%, 8px) scale(0.96); }
+    to { opacity: 1; transform: translate(-50%, 0) scale(1); }
+}
+
+.fpv-root .fpv-island-count {
+    padding-right: 6px;
+    margin-right: 2px;
+    border-right: 1px solid var(--fpv-hairline);
+    color: var(--text-normal);
+    font-size: var(--font-ui-smaller, 12px);
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+}
+
+.fpv-root button.fpv-island-btn {
+    width: 26px;
+    height: 26px;
+    padding: 4px;
+    border-radius: 999px;
+    color: var(--text-muted);
+    transition: background-color 130ms ease, color 130ms ease;
+}
+
+.fpv-root button.fpv-island-btn:hover {
+    background: var(--background-modifier-hover);
+    color: var(--text-normal);
+}
+
+.fpv-root button.fpv-island-btn.is-danger:hover {
+    background: color-mix(in srgb, var(--text-error) 14%, transparent);
+    color: var(--text-error);
+}
+
+.fpv-root button.fpv-island-btn svg {
+    width: 14px;
+    height: 14px;
+}
+
+/* Modals: Batch delete, New folder move, Pin marker */
+.fpv-delete-modal,
+.fpv-new-folder-modal,
+.fpv-marker-modal {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+}
+
+.fpv-delete-summary,
+.fpv-marker-label {
+    color: var(--text-muted);
+    font-size: var(--font-ui-small, 13px);
+}
+
+.fpv-delete-list {
+    margin: 0;
+    padding: 8px 12px 8px 24px;
+    border-radius: 8px;
+    background: color-mix(in srgb, var(--text-normal) 4%, transparent);
+    font-size: var(--font-ui-smaller, 12px);
+    color: var(--text-normal);
+    max-height: 180px;
+    overflow-y: auto;
+}
+
+.fpv-delete-list li {
+    margin: 2px 0;
+    overflow-wrap: anywhere;
+}
+
+.fpv-delete-more {
+    color: var(--text-muted);
+    list-style: none;
+}
+
+.fpv-marker-colors {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+}
+
+.fpv-color-swatch {
+    width: 24px;
+    height: 24px;
+    padding: 0;
+    border: 2px solid transparent;
+    border-radius: 999px;
+    background: var(--fpv-marker-color);
+    cursor: pointer;
+    transition: transform 120ms var(--fpv-ease), box-shadow 120ms var(--fpv-ease);
+}
+
+.fpv-color-swatch:hover {
+    transform: scale(1.1);
+}
+
+.fpv-color-swatch.is-active {
+    box-shadow: 0 0 0 2px var(--background-primary), 0 0 0 4px var(--fpv-marker-color);
+}
+
+.fpv-marker-icons {
+    display: grid;
+    grid-template-columns: repeat(7, minmax(0, 1fr));
+    gap: 6px;
+}
+
+.fpv-icon-swatch {
+    height: 32px;
+    border: 1px solid color-mix(in srgb, var(--background-modifier-border) 60%, transparent);
+    border-radius: 7px;
+    color: var(--text-muted);
+}
+
+.fpv-icon-swatch.is-active {
+    background: color-mix(in srgb, var(--interactive-accent) 14%, transparent);
+    border-color: var(--interactive-accent);
+    color: var(--text-normal);
+}
+
+.fpv-modal-actions {
+    display: flex;
+    justify-content: flex-end;
+    gap: 8px;
+    margin-top: 4px;
+}
+
+/* ============================================================================
+   Theme 1: Soft Surface ("tonal" · Default)
+   Recessed tonal tray, floating porcelain pills, airy tree spacing.
+   ============================================================================ */
+.fpv-root[data-fpv-theme="tonal"] {
+    --fpv-radius-pin: 8px;
+    --fpv-radius-sub: 7px;
+    --fpv-radius-row: 8px;
+    --fpv-radius-control: 9px;
+    --fpv-row-min-h: 29px;
+}
+
+.fpv-root[data-fpv-theme="tonal"] .fpv-parent-bar {
+    padding: 3px;
+    border-radius: 10px;
+    background: color-mix(in srgb, var(--text-normal) 4.5%, transparent);
+}
+
+.fpv-root[data-fpv-theme="tonal"] .fpv-parent-bar button.fpv-pin.is-active {
+    background: var(--background-primary);
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.08), 0 0.5px 1px rgb(0 0 0 / 0.05), inset 0 0.5px 0 rgb(255 255 255 / 0.72);
+}
+
+.theme-dark .fpv-root[data-fpv-theme="tonal"] .fpv-parent-bar button.fpv-pin.is-active {
+    background: color-mix(in srgb, #fff 12%, var(--background-primary));
+    box-shadow: 0 1px 4px rgb(0 0 0 / 0.36), inset 0 0.5px 0 rgb(255 255 255 / 0.14);
+}
+
+.fpv-root[data-fpv-theme="tonal"] .fpv-subfolder-bar {
+    padding: 2px 1px;
+}
+
+.fpv-root[data-fpv-theme="tonal"] .fpv-subfolder-bar button.fpv-pin.is-active {
+    background: color-mix(in srgb, var(--interactive-accent) 11%, transparent);
+    color: var(--text-normal);
+}
+
+.fpv-root[data-fpv-theme="tonal"].fpv-vertical .fpv-child-column {
+    padding-left: 2px;
+}
+
+.fpv-root[data-fpv-theme="tonal"] .fpv-row.fpv-folder {
+    color: var(--text-normal);
+    font-weight: 480;
+}
+
+.fpv-root[data-fpv-theme="tonal"] .fpv-row.is-active {
+    background: var(--background-primary);
+    box-shadow: 0 1px 2px rgb(0 0 0 / 0.05), inset 0 0 0 1px color-mix(in srgb, var(--background-modifier-border) 55%, transparent);
+}
+
+.theme-dark .fpv-root[data-fpv-theme="tonal"] .fpv-row.is-active {
+    background: color-mix(in srgb, #fff 9%, var(--background-primary));
+    box-shadow: 0 1px 3px rgb(0 0 0 / 0.28), inset 0 0.5px 0 rgb(255 255 255 / 0.1);
+}
+
+/* ============================================================================
+   Theme 2: Linear Precision ("linear")
+   Sharp geometry, subtle 1px accent borders, crisp centered left micro-pill.
+   ============================================================================ */
+.fpv-root[data-fpv-theme="linear"] {
+    --fpv-radius-pin: 5px;
+    --fpv-radius-sub: 5px;
+    --fpv-radius-row: 5px;
+    --fpv-radius-control: 6px;
+    --fpv-pin-h: 25px;
+    --fpv-sub-h: 23px;
+    --fpv-row-min-h: 26px;
+}
+
+.fpv-root[data-fpv-theme="linear"] button.fpv-pin.is-active {
+    background: color-mix(in srgb, var(--interactive-accent) 10%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 32%, transparent);
+    color: var(--text-normal);
+}
+
+.fpv-root[data-fpv-theme="linear"].fpv-vertical .fpv-child-column {
+    border-left: 1px solid var(--fpv-hairline);
+    padding-left: 3px;
+}
+
+.fpv-root[data-fpv-theme="linear"].fpv-vertical .fpv-bar button.fpv-pin.is-active::before,
+.fpv-root[data-fpv-theme="linear"] .fpv-row.is-active::before {
+    content: '';
+    position: absolute;
+    left: 2px;
+    top: 50%;
+    transform: translateY(-50%);
+    width: 2.5px;
+    height: 12px;
+    border-radius: 999px;
+    background: var(--interactive-accent);
+}
+
+.fpv-root[data-fpv-theme="linear"].fpv-vertical .fpv-bar button.fpv-pin.is-active {
+    padding-left: 11px;
+}
+
+.fpv-root[data-fpv-theme="linear"] .fpv-row.is-active {
+    background: color-mix(in srgb, var(--interactive-accent) 9%, transparent);
+    box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--interactive-accent) 22%, transparent);
+}
+
+.fpv-root[data-fpv-theme="linear"] .fpv-filter {
+    background: transparent;
+    border-color: var(--fpv-hairline);
+}
+
+/* ============================================================================
+   Theme 3: Editorial Rule ("editorial")
+   Zero boxes, zero shadows; pure typography, hairline rails & crisp accent rules.
+   ============================================================================ */
+.fpv-root[data-fpv-theme="editorial"] {
+    --fpv-radius-pin: 4px;
+    --fpv-radius-sub: 4px;
+    --fpv-radius-row: 4px;
+    --fpv-radius-control: 0px;
+    --fpv-row-min-h: 28px;
+}
+
+.fpv-root[data-fpv-theme="editorial"] .fpv-bar {
+    padding-inline: 0;
+}
+
+.fpv-root[data-fpv-theme="editorial"]:not(.fpv-vertical) .fpv-parent-bar {
+    border-bottom: 1px solid var(--fpv-hairline);
+    padding-bottom: 3px;
+}
+
+.fpv-root[data-fpv-theme="editorial"] button.fpv-pin:hover {
+    background: transparent;
+    color: var(--text-normal);
+}
+
+.fpv-root[data-fpv-theme="editorial"]:not(.fpv-vertical) button.fpv-pin.is-active {
+    background: transparent;
+    color: var(--text-normal);
+}
+
+.fpv-root[data-fpv-theme="editorial"]:not(.fpv-vertical) button.fpv-pin.is-active::after {
+    content: '';
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    bottom: 1px;
+    height: 1.75px;
+    border-radius: 999px;
+    background: var(--interactive-accent);
+}
+
+.fpv-root[data-fpv-theme="editorial"]:not(.fpv-vertical) .fpv-subfolder-bar button.fpv-pin.is-active::after {
+    height: 1.25px;
+    opacity: 0.72;
+}
+
+.fpv-root[data-fpv-theme="editorial"].fpv-vertical .fpv-bar {
+    border-left: 1px solid var(--fpv-hairline);
+    padding-left: 6px;
+}
+
+.fpv-root[data-fpv-theme="editorial"].fpv-vertical button.fpv-pin.is-active {
+    background: transparent;
+    color: var(--text-normal);
+}
+
+.fpv-root[data-fpv-theme="editorial"].fpv-vertical button.fpv-pin.is-active::before {
+    content: '';
+    position: absolute;
+    left: -6px;
+    top: 4px;
+    bottom: 4px;
+    width: 2px;
+    border-radius: 999px;
+    background: var(--interactive-accent);
+}
+
+.fpv-root[data-fpv-theme="editorial"] .fpv-row:hover {
+    background: color-mix(in srgb, var(--text-normal) 4%, transparent);
+}
+
+.fpv-root[data-fpv-theme="editorial"] .fpv-row.is-active {
+    background: transparent;
+    color: var(--text-normal);
+    font-weight: 580;
+}
+
+.fpv-root[data-fpv-theme="editorial"] .fpv-row.is-active::before {
+    content: '';
+    position: absolute;
+    left: 0;
+    top: 5px;
+    bottom: 5px;
+    width: 2px;
+    border-radius: 999px;
+    background: var(--interactive-accent);
+}
+
+.fpv-root[data-fpv-theme="editorial"] .fpv-filter {
+    background: transparent;
+    border: 0;
+    border-bottom: 1px solid var(--fpv-hairline);
+    padding-inline: 2px;
+}
+
+.fpv-root[data-fpv-theme="editorial"] .fpv-filter:focus-within {
+    background: transparent;
+    border-bottom-color: var(--interactive-accent);
+}
+
+/* ============================================================================
+   Theme 4: Obsidian Native ("native")
+   Pure semantic theme tokens — blends invisibly into any community theme.
+   ============================================================================ */
+.fpv-root[data-fpv-theme="native"] {
+    --fpv-radius-pin: var(--nav-item-radius, var(--radius-s, 4px));
+    --fpv-radius-sub: var(--nav-item-radius, var(--radius-s, 4px));
+    --fpv-radius-row: var(--nav-item-radius, var(--radius-s, 4px));
+    --fpv-guide-color: var(--nav-indentation-guide-color, color-mix(in srgb, var(--text-faint) 24%, transparent));
+}
+
+.fpv-root[data-fpv-theme="native"] button.fpv-pin.is-active {
+    background: var(--nav-item-background-active, var(--background-modifier-hover));
+    color: var(--nav-item-color-active, var(--text-normal));
+}
+
+.fpv-root[data-fpv-theme="native"].fpv-vertical .fpv-child-column {
+    border-left: 1px solid var(--background-modifier-border);
+}
+
+.fpv-root[data-fpv-theme="native"] .fpv-guide {
+    width: var(--nav-indentation-guide-width, var(--fpv-guide-width, 1px));
+}
+
+.fpv-root[data-fpv-theme="native"] .fpv-action-island {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: var(--background-primary);
+}
+
+/* Accessibility & coarse pointer touch targets */
+@media (prefers-reduced-motion: reduce) {
+    .fpv-root *,
+    .fpv-root *::before,
+    .fpv-root *::after {
+        transition: none !important;
+        animation: none !important;
+    }
+}
+
 @media (pointer: coarse) {
     .fpv-root button.fpv-tool { width: 36px; height: 36px; }
-    .fpv-root button.fpv-pin { height: 32px; }
+    .fpv-root button.fpv-pin,
+    .fpv-root button.fpv-pin-add { height: 32px; }
     .fpv-root .fpv-row { min-height: 34px; }
-    .fpv-root.fpv-vertical .fpv-bar button.fpv-pin { height: 36px; }
+    .fpv-root.fpv-vertical .fpv-bar button.fpv-pin,
+    .fpv-root.fpv-vertical .fpv-bar button.fpv-pin-add { height: 36px; }
     .fpv-root.fpv-vertical .fpv-separator { flex-basis: 16px; }
 }

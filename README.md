@@ -1,70 +1,45 @@
 # Folder Pin View
 
-固定常用文件夹，在 Obsidian 中快速切换目录、浏览笔记和拖动整理文件。
+固定常用文件夹，在 Obsidian 中以极简、宁静的双层工作区快速切换目录、筛选笔记与拖放整理文件。
 
-Pin favorite folders, browse notes, and organize files with drag and drop in Obsidian.
+Pin favorite folders, filter notes effortlessly, and organize files with drag and drop in a calm, refined two-tier Obsidian sidebar.
 
-**2.2.9** · Obsidian **1.13.0+** · [MIT](LICENSE)
+**3.0.0** · Obsidian **1.13.0+** · Desktop & Mobile · [MIT](LICENSE)
 
-![Folder Pin View — 横竖双视图 / Horizontal and vertical layouts](assets/folder-pin-view-overview.png)
+![Folder Pin View — 横竖双视图 / Horizontal & Vertical Layouts](assets/folder-pin-view-overview.png)
 
-## 功能 / Features
+## 亮点特性 / Highlights
 
 | 中文 | English |
 | --- | --- |
-| **固定与布局**：母目录、子目录快速切换；支持横版两排、竖版两列及高度调整。 | **Pin and navigate:** Switch between folders and subfolders in horizontal rows or resizable vertical columns. |
-| **清晰层级**：统一缩进和细线，适配主题与显示缩放；记忆排序、展开和滚动位置。 | **Clear hierarchy:** Consistent thin guides across themes and display scales; saved sorting, expansion, and scroll. |
-| **拖动与批量操作**：移动笔记和整个文件夹，支持直接拖动子目录入口；多选后批量打开、移动、删除。 | **Drag and batch actions:** Move notes and entire folders, including from subfolder shortcuts; open, move, or delete selections. |
-| **顶部路径定位**：默认在文件区中定位笔记顶部的文件夹路径；未固定目录临时浏览，可关闭此功能。 | **Header path navigation:** Browse header folder paths in this panel by default, including unpinned folders; optional in settings. |
-| **右键创建与扩展**：新建笔记、文件夹优先，接入白板、数据库及第三方文件菜单。 | **Creation and integrations:** Notes and folders lead the menu, followed by Canvas, Bases, and third-party file actions. |
-| **搜索与原生操作**：搜索当前目录内容；Ctrl/Cmd 或中键新标签页打开，拖到编辑器或白板。 | **Search and native workflows:** Search folder contents, open new tabs with Ctrl/Cmd or middle-click, and drag into editors or Canvas. |
+| **双层快捷导航**：母目录与直接子目录两级直达；支持**横版两排**或可调高度的**竖版两列**，支持 `1–9` 快捷键切区、色点/图标标记、隐藏杂项子目录（如 `assets`）与可选轻量笔记计数。 | **Two-tier navigation:** Instant access to pinned folders and direct subfolders in **horizontal rows** or **resizable vertical columns**, with `1–9` hotkey commands, color/icon markers, hidden subfolder rules, and optional note counts. |
+| **四种视觉风格**：内置 **柔光浮层 (Soft Surface)**、**精密几何 (Linear Precision)**、**刊物细线 (Editorial Rule)** 与 **原生融合 (Obsidian Native)**，适配亮/暗双模式，克制无噪音。 | **Four appearance themes:** Switch between **Soft Surface**, **Linear Precision**, **Editorial Rule**, and **Obsidian Native**, crafted for both light and dark modes with calm visual clarity. |
+| **极速筛选与浏览**：按 `/` 呼出区内外即时筛选，支持中文输入法、关键词高亮与命中计数、首字母快跳（Type-ahead）、每置顶区独立排序/展开/滚动记忆、单篇笔记置顶。 | **Fast filtering & browsing:** Press `/` for instant folder filtering with IME-safe matching, highlights, and hit counts, type-ahead jump, per-zone sort/expansion/scroll memory, and pinned notes. |
+| **顺手拖放与批量整理**：支持文件、文件夹与系统文件管理器拖入；`Alt`/`Shift` 多选呼出悬浮毛玻璃操作胶囊，支持一次弹窗批量删除、**移入新建文件夹**、同级子目录纯排序防误触。 | **Fluid drag & batch cleanup:** Drag files, folders, or OS items straight in; `Alt`/`Shift` multi-select reveals a floating glass action island with single-prompt batch delete, **Move to new folder**, and safe subfolder reordering. |
+| **原生融合零冲突**：遵循 Obsidian 1.13+ 原生菜单分区与分组设置；支持 `Ctrl/Cmd + 悬停` 页面预览、点击笔记顶部面包屑定位（临时浏览栏可一键固定），与白板、数据库及第三方插件无重复菜单冲突。 | **Zero-conflict native parity:** Built on Obsidian 1.13+ menu sections and grouped settings, supporting `Ctrl/Cmd + hover` previews, header breadcrumb routing with one-click pinning, and deduplicated Canvas/Bases/plugin menus. |
 
-## 安装与更新 / Install and update
+## 常用交互 / Quick Interactions
 
-从 [Releases](https://github.com/cimuyang/folder-pin-view/releases) 下载并解压安装包，将 `main.js`、`manifest.json`、`styles.css` 放入笔记库的 `.obsidian/plugins/folder-pin-view/`，然后启用插件。
+| 操作 / Action | 效果 / Result |
+| --- | --- |
+| 点击 `+` / 右键文件夹 → **固定文件夹** | 将常用目录固定到顶部文件区 / Pin a folder to the top bar |
+| 置顶区右键 → **设置标记…** | 为置顶文件夹添加柔和色点或细线图标 / Assign a color dot or line icon |
+| 子文件夹右键 → **在快捷栏中隐藏** | 隐藏杂项子目录，可在母目录右键一键恢复 / Hide noisy subfolders cleanly |
+| 点击笔记顶部路径面包屑 | 在文件区精准定位目录并保持树上下文 / Locate header paths without leaving the sidebar |
+| `/` 或点击工具栏搜索图标 | 区内筛选；右侧 `↗` 一键升级为 Obsidian 全文搜索 / Filter locally or escalate to global search |
+| `Alt + 点击` / `Shift + 点击` / `Ctrl/Cmd + A` | 多选文件并呼出悬浮操作胶囊（打开 / 移动 / 删除） / Multi-select with floating action island |
+| `Ctrl/Cmd + 悬停` / 中键点击 | 原生页面预览 / 在新标签页打开 / Hover preview or open in new tab |
 
-Download a package from [Releases](https://github.com/cimuyang/folder-pin-view/releases). Extract the three files into your vault's `.obsidian/plugins/folder-pin-view/` directory, then enable the plugin.
+## 安装与更新 / Install & Update
 
-更新时先停用插件，替换这三个文件，**保留 `data.json`**，再启用。
+1. 从 [Releases](https://github.com/cimuyang/folder-pin-view/releases) 下载 `folder-pin-view-3.0.0.zip`（或直接下载 `main.js`、`manifest.json`、`styles.css`）。
+   Download `folder-pin-view-3.0.0.zip` from [Releases](https://github.com/cimuyang/folder-pin-view/releases) (or download `main.js`, `manifest.json`, and `styles.css`).
+2. 解压放入笔记库目录 `.obsidian/plugins/folder-pin-view/`，在 **设置 → 第三方插件** 中启用 **Folder Pin View**。
+   Extract the three files into `.obsidian/plugins/folder-pin-view/` inside your vault and enable **Folder Pin View**.
+3. 更新时先停用插件，覆盖上述三个文件并**保留 `data.json`**，再重新启用即可。
+   When updating, disable the plugin, replace the three files while **keeping `data.json`**, then re-enable.
 
-To update, disable the plugin, replace the three files, **keep `data.json`**, then enable it again.
-
-## 使用 / Usage
-
-1. 右键文件夹选择“固定文件夹”。点击母目录浏览完整内容，点击子目录切换范围；在插件设置中切换横竖布局。  
-   Right-click a folder to pin it. Select a parent or child to browse its contents; choose a layout in the plugin settings.
-2. 拖动母目录入口调整顺序。子目录入口拖到同栏按钮边缘为排序，拖到文件夹中央为移入；插入线和目标高亮区分两种操作，Esc 取消。  
-   Drag parent shortcuts to reorder. Drag child shortcuts to an edge to reorder or a folder's center to move. Insertion lines and highlights distinguish the actions; Escape cancels.
-3. 普通点击笔记顶部的文件夹路径，在文件区中定位，当前笔记保持打开；关闭“点击笔记路径时在文件区中定位”可恢复原生行为。  
-   Plain-click a header folder path to locate it here without changing the note. Disable **Locate header paths in Folder Pin View** to restore native behavior.
-4. 右键开启多选模式，Shift 连选后执行批量操作；点击放大镜搜索当前目录及其子目录。  
-   Enter selection mode from the context menu, use Shift for ranges, and apply batch actions. The magnifier searches the current folder and its descendants.
-
-目录搜索需启用“搜索”核心插件；白板、数据库及第三方菜单取决于对应插件。
-
-Folder search requires the Search core plugin. Canvas, Bases, and third-party actions depend on their respective plugins.
-
-## 2.2.9 更新 / What's new in 2.2.9
-
-- **展开区拖放**：拖到展开的内容区时，高亮目标文件夹及其可见内容。拖到列表空白处可移入当前目录。
-
-  **Folder drop zones:** Drop into expanded folders with a highlight across the destination folder and its visible contents. Drop on empty list space to move into the current folder.
-- **隐藏重复子目录**：可关闭一级内容区里的子文件夹行，通过二级快捷栏进入。
-
-  **Cleaner parent lists:** Optionally hide duplicate subfolder rows while keeping their shortcuts available.
-- **竖版导航**：一级、二级快捷栏隐藏滑块，保留滚轮、触摸和键盘滚动。
-
-  **Vertical navigation:** Shortcut columns hide scrollbars and remain scrollable by wheel, touch, and keyboard.
-- **定位与整理**：临时浏览时显示当前路径和返回入口。「移动到…」优先列出最近成功移入的目录。
-
-  **Navigation and organization:** Temporary browsing shows the current path and a return action. **Move to…** prioritizes recent destinations.
-- **减少重复工作**：批量移动合并刷新，拖动时复用预检，后台更新按受影响目录刷新。
-
-  **Less repeated work:** Batch moves consolidate refreshes, drag previews reuse validation, and background refreshes are scoped to affected folders.
-
-更早版本见 [发布记录 / Earlier releases](https://github.com/cimuyang/folder-pin-view/releases)。
-
-## 开发与验证 / Development and validation
+## 开发与验证 / Development & Validation
 
 Node.js 24:
 
@@ -75,12 +50,8 @@ npm test
 npm run build
 ```
 
-`npm run dev` 监听源码变化。可选浏览器检查：`node tests/browser-check.mjs`，需要 Playwright 和 Chromium；可用 `FPV_PLAYWRIGHT_MODULE`、`FPV_BROWSER_EXECUTABLE` 指定已有安装。
-
-`npm run dev` watches source changes. Optional browser QA: `node tests/browser-check.mjs` requires Playwright and Chromium; the two environment variables above can select existing installations.
-
 ## 隐私 / Privacy
 
-插件无网络请求、无遥测。设置仅保存在当前笔记库的插件目录 `data.json` 中。
+本插件不发起任何网络请求、无遥测统计，所有数据仅保存在当前笔记库的 `.obsidian/plugins/folder-pin-view/data.json` 中。
 
-The plugin makes no network requests and collects no telemetry. Settings stay in the plugin's `data.json` within the current vault.
+No network requests, no telemetry. All settings stay locally in your vault's `data.json`.

@@ -1,5 +1,5 @@
 import { TAbstractFile, TFolder, Vault } from 'obsidian';
-import { containsPath, entryPath } from './model';
+import { containsPath, entryPath, normalizeNameKey } from './model';
 
 export type MoveError = 'missing' | 'exists' | 'invalidMove';
 export interface Move { file: TAbstractFile; from: string; path: string }
@@ -17,8 +17,9 @@ export function planMove(vault: Vault, paths: string[], target: TFolder): { move
         if (file instanceof TFolder && containsPath(file.path, target.path)) return { moves: [], error: 'invalidMove' };
         if (file.parent === target) continue;
         const destination = entryPath(target.path, file.name);
-        const key = destination.normalize('NFC').toLocaleLowerCase();
-        if (destinations.has(key) || target.children.some(child => child.name.normalize('NFC').toLocaleLowerCase() === file.name.normalize('NFC').toLocaleLowerCase()))
+        const key = normalizeNameKey(destination);
+        const nameKey = normalizeNameKey(file.name);
+        if (destinations.has(key) || target.children.some(child => normalizeNameKey(child.name) === nameKey))
             return { moves: [], error: 'exists' };
         destinations.add(key);
         moves.push({ file, from: path, path: destination });

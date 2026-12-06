@@ -1,18 +1,36 @@
 export const SORT_ORDERS = ['name-asc', 'name-desc', 'mtime-desc', 'mtime-asc', 'ctime-desc', 'ctime-asc'] as const;
 export type SortOrder = typeof SORT_ORDERS[number];
+export const THEMES = ['tonal', 'linear', 'editorial', 'native'] as const;
+export type ThemeId = typeof THEMES[number];
+export const MARKER_COLORS = ['slate', 'blue', 'teal', 'green', 'amber', 'coral', 'rose', 'violet'] as const;
+export type MarkerColor = typeof MARKER_COLORS[number];
+export const MARKER_ICONS = [
+    'inbox', 'folder', 'book-open', 'briefcase', 'sparkles', 'flame', 'layers',
+    'archive', 'compass', 'pen-tool', 'code-2', 'bookmark', 'lightbulb', 'calendar',
+] as const;
+export type MarkerIcon = typeof MARKER_ICONS[number];
+export interface PinMarker { icon?: MarkerIcon; color?: MarkerColor }
 export type Language = 'auto' | 'zh' | 'en';
 export interface ZoneState { expanded: string[]; scrollTop: number }
+
 export interface PluginData {
-    version: 5;
+    version: 7;
     pinnedFolders: string[];
     activeFolderPath: string | null;
     activeSubfolderPath: string | null;
     showSubfolderBar: boolean;
     showParentFolders: boolean;
+    showCounts: boolean;
     recentMoveFolders: string[];
     layout: 'horizontal' | 'vertical';
+    theme: ThemeId;
     navigationHeight: number;
     subfolderOrders: Record<string, string[]>;
+    folderSortOrders: Record<string, SortOrder>;
+    pinnedNotes: Record<string, string[]>;
+    pinMarkers: Record<string, PinMarker>;
+    hiddenSubfolderPaths: string[];
+    hiddenSubfolderNames: string[];
     sortOrder: SortOrder;
     language: Language;
     autoReveal: boolean;
@@ -28,6 +46,39 @@ const paths = (v: unknown): string[] => Array.isArray(v)
 export const zoneKey = (path: string | null): string => '@' + (path ?? '');
 export const containsPath = (folder: string | null, path: string): boolean =>
     !folder || path === folder || path.startsWith(folder + '/');
+export const normalizeNameKey = (name: string): string => name.normalize('NFC').toLocaleLowerCase();
+
+const LEGACY_THEMES: Record<string, ThemeId> = {
+    apple: 'tonal',
+    glass: 'editorial',
+};
+
+function resolveTheme(raw: unknown): ThemeId {
+    if (typeof raw !== 'string') return 'tonal';
+    if (THEMES.includes(raw as ThemeId)) return raw as ThemeId;
+    return LEGACY_THEMES[raw] ?? 'tonal';
+}
+
+export function parseHiddenNames(raw: string): string[] {
+    const seen = new Set<string>();
+    const result: string[] = [];
+    for (const part of raw.split(/[,，\n]/)) {
+        const trimmed = part.trim();
+        if (!trimmed) continue;
+        const key = normalizeNameKey(trimmed);
+        if (seen.has(key)) continue;
+        seen.add(key);
+        result.push(trimmed);
+    }
+    return result;
+}
+
+export function isSubfolderHidden(data: PluginData, folderPath: string): boolean {
+    if (data.hiddenSubfolderPaths.includes(folderPath)) return true;
+    const base = folderPath.split('/').pop() ?? folderPath;
+    const key = normalizeNameKey(base);
+    return data.hiddenSubfolderNames.some(name => normalizeNameKey(name) === key);
+}
 
 export function normalizeData(raw: unknown): PluginData {
     const input = record(raw);
@@ -37,24 +88,71 @@ export function normalizeData(raw: unknown): PluginData {
         ? input.activeFolderPath : browseFolder && input.activeFolderPath === null ? null : pins[0] ?? null;
     const sortOrder = SORT_ORDERS.includes(input.sortOrder as SortOrder) ? input.sortOrder as SortOrder
         : input.sortOrder === 'desc' ? 'name-desc' : 'name-asc';
+    const theme = resolveTheme(input.theme);
+    const recentRaw = Array.isArray(input.recentMoveFolders) ? input.recentMoveFolders : [];
+    const recent = [...new Set(recentRaw.reduce<string[]>((acc, item) => {
+        if (item === '/') acc.push(item);
+        else acc.push(...paths([item]));
+        return acc;
+    }, []))].slice(0, 5);
+    const isV6Plus = typeof input.version === 'number' && input.version >= 6;
+    const hiddenNames = Array.isArray(input.hiddenSubfolderNames)
+        ? parseHiddenNames(input.hiddenSubfolderNames.filter((item): item is string => typeof item === 'string').join(','))
+        : [];
     const data: PluginData = {
-        version: 5, pinnedFolders: pins, activeFolderPath: active, sortOrder,
-        activeSubfolderPath: null, showSubfolderBar: input.showSubfolderBar !== false,
-        recentMoveFolders: (Array.isArray(input.recentMoveFolders)
-            ? [...new Set(input.recentMoveFolders.flatMap(path => path === '/' ? [path] : paths([path])))] : []).slice(0, 5),
-        showParentFolders: input.showParentFolders !== false,
+        version: 7,
+        pinnedFolders: pins,
+        activeFolderPath: active,
+        activeSubfolderPath: null,
+        showSubfolderBar: input.showSubfolderBar !== false,
+        showParentFolders: isV6Plus ? input.showParentFolders === true : false,
+        showCounts: input.showCounts === true,
+        recentMoveFolders: recent,
         layout: input.layout === 'vertical' ? 'vertical' : 'horizontal',
+        theme,
         navigationHeight: typeof input.navigationHeight === 'number' && Number.isFinite(input.navigationHeight)
             ? Math.max(20, Math.min(60, input.navigationHeight)) : 36,
         subfolderOrders: Object.create(null) as Record<string, string[]>,
+        folderSortOrders: Object.create(null) as Record<string, SortOrder>,
+        pinnedNotes: Object.create(null) as Record<string, string[]>,
+        pinMarkers: Object.create(null) as Record<string, PinMarker>,
+        hiddenSubfolderPaths: paths(input.hiddenSubfolderPaths),
+        hiddenSubfolderNames: hiddenNames,
+        sortOrder,
         language: input.language === 'zh' || input.language === 'en' ? input.language : 'auto',
-        autoReveal: input.autoReveal === true, zones: Object.create(null) as Record<string, ZoneState>,
-        redirectBreadcrumbs: input.redirectBreadcrumbs !== false, browseFolderPath: browseFolder,
+        autoReveal: input.autoReveal === true,
+        redirectBreadcrumbs: input.redirectBreadcrumbs !== false,
+        browseFolderPath: browseFolder,
+        zones: Object.create(null) as Record<string, ZoneState>,
     };
     const subfolder = paths([input.activeSubfolderPath])[0];
-    if (data.showSubfolderBar && active && subfolder && directChild(active, subfolder)) data.activeSubfolderPath = subfolder;
+    if (data.showSubfolderBar && active && subfolder && directChild(active, subfolder) && !isSubfolderHidden(data, subfolder)) {
+        data.activeSubfolderPath = subfolder;
+    }
     for (const parent of pins) {
         data.subfolderOrders[zoneKey(parent)] = paths(record(input.subfolderOrders)[zoneKey(parent)]).filter(p => directChild(parent, p));
+    }
+    for (const [key, order] of Object.entries(record(input.folderSortOrders))) {
+        if (!key.startsWith('@')) continue;
+        const folder = key.slice(1) || null;
+        if (folder && !paths([folder]).length) continue;
+        if (SORT_ORDERS.includes(order as SortOrder)) data.folderSortOrders[zoneKey(folder)] = order as SortOrder;
+    }
+    for (const [key, list] of Object.entries(record(input.pinnedNotes))) {
+        if (!key.startsWith('@')) continue;
+        const folder = key.slice(1) || null;
+        if (folder && !paths([folder]).length) continue;
+        const valid = paths(list).filter(p => containsPath(folder, p) && p !== folder);
+        if (valid.length) data.pinnedNotes[zoneKey(folder)] = valid;
+    }
+    for (const [path, rawMarker] of Object.entries(record(input.pinMarkers))) {
+        if (!pins.includes(path)) continue;
+        const m = record(rawMarker);
+        const color = MARKER_COLORS.includes(m.color as MarkerColor) ? m.color as MarkerColor : undefined;
+        const icon = MARKER_ICONS.includes(m.icon as MarkerIcon) ? m.icon as MarkerIcon : undefined;
+        if (color || icon) {
+            data.pinMarkers[path] = { ...(icon ? { icon } : {}), ...(color ? { color } : {}) };
+        }
     }
     const savedRoots = Object.keys(record(input.zones)).filter(k => k.startsWith('@')).map(k => k.slice(1))
         .filter(p => paths([p]).length && (pins.some(parent => containsPath(parent, p)) || !!browseFolder && containsPath(browseFolder, p)));
@@ -71,11 +169,35 @@ export function normalizeData(raw: unknown): PluginData {
 export function browsingPath(data: PluginData): string | null {
     return data.browseFolderPath ?? (data.showSubfolderBar ? data.activeSubfolderPath ?? data.activeFolderPath : data.activeFolderPath);
 }
+
+export function effectiveSortOrder(data: PluginData, rootPath: string | null = browsingPath(data)): SortOrder {
+    return data.folderSortOrders[zoneKey(rootPath)] ?? data.sortOrder;
+}
+
 export function directChild(parent: string, path: string): boolean {
     return path.startsWith(parent + '/') && !path.slice(parent.length + 1).includes('/');
 }
+
 export function getZone(data: PluginData, path = browsingPath(data)): ZoneState {
     return data.zones[zoneKey(path)] ?? (data.zones[zoneKey(path)] = { expanded: [], scrollTop: 0 });
+}
+
+export function unpinFolder(data: PluginData, path: string): boolean {
+    const index = data.pinnedFolders.indexOf(path);
+    if (index === -1) return false;
+    data.browseFolderPath = null;
+    data.pinnedFolders.splice(index, 1);
+    const key = zoneKey(path);
+    delete data.zones[key];
+    delete data.subfolderOrders[key];
+    delete data.folderSortOrders[key];
+    delete data.pinnedNotes[key];
+    delete data.pinMarkers[path];
+    if (data.activeFolderPath === path) {
+        data.activeSubfolderPath = null;
+        data.activeFolderPath = data.pinnedFolders[Math.min(index, data.pinnedFolders.length - 1)] ?? null;
+    }
+    return true;
 }
 
 export function revealZone(pins: string[], current: string | null, file: string): string | null | undefined {
@@ -102,6 +224,7 @@ export function remapData(data: PluginData, oldPath: string, newPath: string): v
     const remap = (p: string) => containsPath(oldPath, p) ? newPath + p.slice(oldPath.length) : p;
     data.pinnedFolders = [...new Set(data.pinnedFolders.map(remap))];
     data.recentMoveFolders = [...new Set(data.recentMoveFolders.map(remap))];
+    data.hiddenSubfolderPaths = [...new Set(data.hiddenSubfolderPaths.map(remap))];
     if (data.activeFolderPath) data.activeFolderPath = remap(data.activeFolderPath);
     if (data.activeSubfolderPath) data.activeSubfolderPath = remap(data.activeSubfolderPath);
     if (data.browseFolderPath) data.browseFolderPath = remap(data.browseFolderPath);
@@ -111,6 +234,25 @@ export function remapData(data: PluginData, oldPath: string, newPath: string): v
         orders[zoneKey(parent)] = order.map(remap).filter(p => directChild(parent, p));
     }
     data.subfolderOrders = orders;
+    const sortOrders: Record<string, SortOrder> = Object.create(null) as Record<string, SortOrder>;
+    for (const [key, order] of Object.entries(data.folderSortOrders)) {
+        const root = key.slice(1) ? remap(key.slice(1)) : null;
+        sortOrders[zoneKey(root)] = order;
+    }
+    data.folderSortOrders = sortOrders;
+    const pinnedNotes: Record<string, string[]> = Object.create(null) as Record<string, string[]>;
+    for (const [key, list] of Object.entries(data.pinnedNotes)) {
+        const root = key.slice(1) ? remap(key.slice(1)) : null;
+        const next = [...new Set(list.map(remap).filter(p => containsPath(root, p) && p !== root))];
+        if (next.length) pinnedNotes[zoneKey(root)] = next;
+    }
+    data.pinnedNotes = pinnedNotes;
+    const pinMarkers: Record<string, PinMarker> = Object.create(null) as Record<string, PinMarker>;
+    for (const [path, marker] of Object.entries(data.pinMarkers)) {
+        const nextPath = remap(path);
+        if (data.pinnedFolders.includes(nextPath)) pinMarkers[nextPath] = marker;
+    }
+    data.pinMarkers = pinMarkers;
     if (data.activeSubfolderPath && (!data.activeFolderPath || !directChild(data.activeFolderPath, data.activeSubfolderPath))) data.activeSubfolderPath = null;
     const zones: Record<string, ZoneState> = Object.create(null) as Record<string, ZoneState>;
     for (const [key, state] of Object.entries(data.zones)) {
@@ -125,12 +267,29 @@ export function removePath(data: PluginData, path: string): void {
     const oldIndex = data.pinnedFolders.indexOf(data.activeFolderPath ?? '');
     data.recentMoveFolders = data.recentMoveFolders.filter(p => !containsPath(path, p));
     data.pinnedFolders = data.pinnedFolders.filter(p => !containsPath(path, p));
+    data.hiddenSubfolderPaths = data.hiddenSubfolderPaths.filter(p => !containsPath(path, p));
+    for (const key of Object.keys(data.pinMarkers)) {
+        if (containsPath(path, key)) delete data.pinMarkers[key];
+    }
     if (data.activeFolderPath && containsPath(path, data.activeFolderPath))
         data.activeFolderPath = data.pinnedFolders[Math.min(oldIndex, data.pinnedFolders.length - 1)] ?? null;
     if (data.activeSubfolderPath && (containsPath(path, data.activeSubfolderPath) || !data.activeFolderPath || !directChild(data.activeFolderPath, data.activeSubfolderPath))) data.activeSubfolderPath = null;
     for (const [key, order] of Object.entries(data.subfolderOrders)) {
         if (containsPath(path, key.slice(1))) delete data.subfolderOrders[key];
         else data.subfolderOrders[key] = order.filter(p => !containsPath(path, p));
+    }
+    for (const key of Object.keys(data.folderSortOrders)) {
+        const root = key.slice(1);
+        if (root && containsPath(path, root)) delete data.folderSortOrders[key];
+    }
+    for (const [key, list] of Object.entries(data.pinnedNotes)) {
+        const root = key.slice(1);
+        if (root && containsPath(path, root)) delete data.pinnedNotes[key];
+        else {
+            const next = list.filter(p => !containsPath(path, p));
+            if (next.length) data.pinnedNotes[key] = next;
+            else delete data.pinnedNotes[key];
+        }
     }
     for (const [key, zone] of Object.entries(data.zones)) {
         if (containsPath(path, key.slice(1))) delete data.zones[key];
@@ -139,8 +298,18 @@ export function removePath(data: PluginData, path: string): void {
 }
 
 export interface SortEntry { name: string; folder: boolean; mtime?: number; ctime?: number }
+const collatorCache = new Map<string, Intl.Collator>();
+function getCollator(locale: string): Intl.Collator {
+    let cached = collatorCache.get(locale);
+    if (!cached) {
+        cached = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+        collatorCache.set(locale, cached);
+    }
+    return cached;
+}
+
 export function comparator(order: SortOrder, locale: string): (a: SortEntry, b: SortEntry) => number {
-    const collator = new Intl.Collator(locale, { numeric: true, sensitivity: 'base' });
+    const collator = getCollator(locale);
     const nameCompare = (a: SortEntry, b: SortEntry) => collator.compare(a.name, b.name) || a.name.localeCompare(b.name);
     return (a, b) => {
         if (a.folder !== b.folder) return a.folder ? -1 : 1;
@@ -157,6 +326,7 @@ export function validName(name: string): boolean {
         && !/[. ]$/.test(name) && name !== '.' && name !== '..'
         && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(name);
 }
+
 export function entryPath(parent: string, name: string, extension = ''): string {
     const suffix = extension && !name.toLowerCase().endsWith('.' + extension.toLowerCase()) ? '.' + extension : '';
     return (parent && parent !== '/' ? parent + '/' : '') + name + suffix;

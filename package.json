@@ -1,6 +1,6 @@
 {
     "name": "folder-pin-view",
-    "version": "2.2.9",
+    "version": "3.0.0",
     "private": true,
     "scripts": {
         "build": "node esbuild.config.mjs",
