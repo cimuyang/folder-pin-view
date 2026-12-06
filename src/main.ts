@@ -22,7 +22,7 @@ export default class FolderPinPlugin extends Plugin {
     private breadcrumbs: BreadcrumbNavigation | undefined;
     private breadcrumbRequest = 0;
     private breadcrumbOpening: Promise<void> | undefined;
-    private moveBatches = 0;
+    private activeBatches = 0;
     private pendingRefresh = new Set<TAbstractFile>();
     vaultRevision = 0;
 
@@ -30,8 +30,10 @@ export default class FolderPinPlugin extends Plugin {
     t = (key: TextKey | SortOrder): string => translate(this.language, key);
 
     async onload(): Promise<void> {
-        const raw = await this.loadData();
+        const raw: unknown = await this.loadData();
         const hadSavedData = raw !== null && raw !== undefined;
+        const savedVersion = hadSavedData && typeof raw === 'object' && !Array.isArray(raw)
+            ? (raw as Record<string, unknown>).version : undefined;
         this.data = normalizeData(raw);
         this.registerView(VIEW_TYPE, leaf => new FolderPinView(leaf, this));
         this.registerHoverLinkSource(VIEW_TYPE, { display: this.t('title'), defaultMod: true });
@@ -45,7 +47,6 @@ export default class FolderPinPlugin extends Plugin {
         this.app.workspace.iterateAllLeaves(leaf => this.breadcrumbs?.watch(leaf.view.containerEl.ownerDocument));
         this.registerEvent(this.app.workspace.on('window-open', (_win, window) => this.breadcrumbs?.watch(window.document)));
         this.registerEvent(this.app.workspace.on('window-close', (_win, window) => this.breadcrumbs?.unwatch(window.document)));
-        this.registerEvent(this.app.workspace.on('css-change', () => this.views().forEach(view => view.refreshGuides())));
 
         this.ribbon = this.addRibbonIcon('pin', this.t('title'), () => { void this.activateView(); });
         this.addCommand({ id: 'open-view', name: this.t('openView'), callback: () => { void this.activateView(); } });
@@ -102,21 +103,21 @@ export default class FolderPinPlugin extends Plugin {
         this.registerEvent(this.app.vault.on('create', file => {
             if ((this.app.workspace as { layoutReady?: boolean }).layoutReady === false) return;
             this.vaultRevision++;
-            this.scheduleRefresh(file);
+            if (!this.activeBatches) this.scheduleRefresh(file);
         }));
         this.registerEvent(this.app.vault.on('delete', file => {
             this.vaultRevision++;
-            this.views().forEach(view => view.captureScroll());
+            if (!this.activeBatches) this.views().forEach(view => view.captureScroll());
             removePath(this.data, file.path);
             this.persist();
-            this.refreshViews();
+            if (!this.activeBatches) this.refreshViews();
         }));
         this.registerEvent(this.app.vault.on('rename', (file, oldPath) => {
             this.vaultRevision++;
-            this.views().forEach(view => view.captureScroll());
+            if (!this.activeBatches) this.views().forEach(view => view.captureScroll());
             remapData(this.data, oldPath, file.path);
             this.persist();
-            if (!this.moveBatches) this.refreshViews();
+            if (!this.activeBatches) this.refreshViews();
         }));
         this.registerEvent(this.app.vault.on('modify', file => {
             if (!(file instanceof TFile)) return;
@@ -130,55 +131,92 @@ export default class FolderPinPlugin extends Plugin {
 
         this.app.workspace.onLayoutReady(() => {
             if (this.stopping) return;
-            this.pruneStaleData();
+            const pruned = this.pruneStaleData();
             this.refreshViews();
             if (!hadSavedData && !this.views().length) void this.activateView(false);
-            this.persist();
+            if (!hadSavedData || savedVersion !== 7 || pruned) this.persist();
         });
     }
 
-    private pruneStaleData(): void {
+    private pruneStaleData(): boolean {
         const hasFolder = (path: string) => this.app.vault.getAbstractFileByPath(path) instanceof TFolder;
         const hasEntry = (path: string) => this.app.vault.getAbstractFileByPath(path) !== null;
+        let changed = false;
 
         for (const path of [...this.data.pinnedFolders]) {
-            if (!hasFolder(path)) removePath(this.data, path);
+            if (!hasFolder(path)) {
+                removePath(this.data, path);
+                changed = true;
+            }
         }
         if (this.data.browseFolderPath && !hasFolder(this.data.browseFolderPath)) {
             this.data.browseFolderPath = null;
+            changed = true;
         }
-        this.data.hiddenSubfolderPaths = this.data.hiddenSubfolderPaths.filter(hasFolder);
-        this.data.recentMoveFolders = this.data.recentMoveFolders.filter(p => p === '/' || hasFolder(p));
+        const nextHidden = this.data.hiddenSubfolderPaths.filter(hasFolder);
+        if (nextHidden.length !== this.data.hiddenSubfolderPaths.length) {
+            this.data.hiddenSubfolderPaths = nextHidden;
+            changed = true;
+        }
+        const nextRecent = this.data.recentMoveFolders.filter(p => p === '/' || hasFolder(p));
+        if (nextRecent.length !== this.data.recentMoveFolders.length) {
+            this.data.recentMoveFolders = nextRecent;
+            changed = true;
+        }
         for (const path of Object.keys(this.data.pinMarkers)) {
-            if (!this.data.pinnedFolders.includes(path)) delete this.data.pinMarkers[path];
+            if (!this.data.pinnedFolders.includes(path)) {
+                delete this.data.pinMarkers[path];
+                changed = true;
+            }
         }
         for (const [key, order] of Object.entries(this.data.subfolderOrders)) {
             const parent = key.slice(1);
-            if (!this.data.pinnedFolders.includes(parent)) delete this.data.subfolderOrders[key];
-            else this.data.subfolderOrders[key] = order.filter(hasFolder);
+            if (!this.data.pinnedFolders.includes(parent)) {
+                delete this.data.subfolderOrders[key];
+                changed = true;
+            } else {
+                const valid = order.filter(hasFolder);
+                if (valid.length !== order.length) {
+                    this.data.subfolderOrders[key] = valid;
+                    changed = true;
+                }
+            }
         }
         for (const key of Object.keys(this.data.folderSortOrders)) {
             const folder = key.slice(1);
-            if (folder && !hasFolder(folder)) delete this.data.folderSortOrders[key];
+            if (folder && !hasFolder(folder)) {
+                delete this.data.folderSortOrders[key];
+                changed = true;
+            }
         }
         for (const [key, list] of Object.entries(this.data.pinnedNotes)) {
             const folder = key.slice(1);
             if (folder && !hasFolder(folder)) {
                 delete this.data.pinnedNotes[key];
+                changed = true;
             } else {
                 const valid = list.filter(p => this.app.vault.getAbstractFileByPath(p) instanceof TFile);
-                if (valid.length) this.data.pinnedNotes[key] = valid;
-                else delete this.data.pinnedNotes[key];
+                if (valid.length !== list.length) {
+                    if (valid.length) this.data.pinnedNotes[key] = valid;
+                    else delete this.data.pinnedNotes[key];
+                    changed = true;
+                }
             }
         }
         for (const [key, zone] of Object.entries(this.data.zones)) {
             const root = key.slice(1);
             if (root && !hasFolder(root)) {
                 delete this.data.zones[key];
+                changed = true;
             } else {
-                zone.expanded = zone.expanded.filter(p => hasFolder(p) && hasEntry(p));
+                const valid = zone.expanded.filter(p => hasFolder(p) && hasEntry(p));
+                if (valid.length !== zone.expanded.length) {
+                    zone.expanded = valid;
+                    changed = true;
+                }
             }
         }
+        return changed;
     }
 
     extendFileMenu(menu: Menu, file: TAbstractFile): void {
@@ -302,9 +340,14 @@ export default class FolderPinPlugin extends Plugin {
         this.refreshViews();
     }
 
-    beginMoveBatch(): void { this.moveBatches++; }
-    endMoveBatch(): void {
-        if (--this.moveBatches === 0 && !this.stopping) this.refreshViews();
+    async runBatch<T>(fn: () => Promise<T>): Promise<T> {
+        if (this.activeBatches === 0) this.views().forEach(view => view.captureScroll());
+        this.activeBatches++;
+        try {
+            return await fn();
+        } finally {
+            if (--this.activeBatches === 0 && !this.stopping) this.refreshViews();
+        }
     }
 
     refreshViews(): void { this.views().forEach(view => view.sync()); }
@@ -427,8 +470,58 @@ export default class FolderPinPlugin extends Plugin {
     }
 }
 
+type SettingKey =
+    | 'theme' | 'layout' | 'showSubfolderBar' | 'showParentFolders' | 'showCounts'
+    | 'autoReveal' | 'redirectBreadcrumbs' | 'hiddenSubfolderNames' | 'language';
+
 class FolderPinSettings extends PluginSettingTab {
-    constructor(app: App, private plugin: FolderPinPlugin) { super(app, plugin); }
+    private readonly controls: Record<SettingKey, { get: () => unknown; set: (value: unknown) => void }>;
+
+    constructor(app: App, private plugin: FolderPinPlugin) {
+        super(app, plugin);
+        this.controls = {
+            theme: {
+                get: () => this.plugin.data.theme,
+                set: value => this.plugin.setTheme(value === 'linear' || value === 'editorial' || value === 'native' ? value : 'tonal'),
+            },
+            layout: {
+                get: () => this.plugin.data.layout,
+                set: value => this.plugin.setLayout(value === 'vertical' ? 'vertical' : 'horizontal'),
+            },
+            showSubfolderBar: {
+                get: () => this.plugin.data.showSubfolderBar,
+                set: value => { this.plugin.setShowSubfolderBar(value === true); this.refreshDomState(); },
+            },
+            showParentFolders: {
+                get: () => this.plugin.data.showParentFolders,
+                set: value => this.plugin.setShowParentFolders(value === true),
+            },
+            showCounts: {
+                get: () => this.plugin.data.showCounts,
+                set: value => this.plugin.setShowCounts(value === true),
+            },
+            autoReveal: {
+                get: () => this.plugin.data.autoReveal,
+                set: value => this.plugin.setAutoReveal(value === true),
+            },
+            redirectBreadcrumbs: {
+                get: () => this.plugin.data.redirectBreadcrumbs,
+                set: value => { this.plugin.data.redirectBreadcrumbs = value === true; this.plugin.persist(); },
+            },
+            hiddenSubfolderNames: {
+                get: () => this.plugin.data.hiddenSubfolderNames.join(', '),
+                set: value => this.plugin.setHiddenSubfolderNames(typeof value === 'string' ? value : ''),
+            },
+            language: {
+                get: () => this.plugin.data.language,
+                set: value => {
+                    this.plugin.data.language = value === 'zh' || value === 'en' ? value : 'auto';
+                    this.plugin.refreshLanguage();
+                    this.update();
+                },
+            },
+        };
+    }
 
     getSettingDefinitions(): SettingDefinitionItem[] {
         return [
@@ -528,41 +621,10 @@ class FolderPinSettings extends PluginSettingTab {
     }
 
     getControlValue(key: string): unknown {
-        if (key === 'theme') return this.plugin.data.theme;
-        if (key === 'layout') return this.plugin.data.layout;
-        if (key === 'showSubfolderBar') return this.plugin.data.showSubfolderBar;
-        if (key === 'showParentFolders') return this.plugin.data.showParentFolders;
-        if (key === 'showCounts') return this.plugin.data.showCounts;
-        if (key === 'autoReveal') return this.plugin.data.autoReveal;
-        if (key === 'redirectBreadcrumbs') return this.plugin.data.redirectBreadcrumbs;
-        if (key === 'hiddenSubfolderNames') return this.plugin.data.hiddenSubfolderNames.join(', ');
-        if (key === 'language') return this.plugin.data.language;
-        return undefined;
+        return key in this.controls ? this.controls[key as SettingKey].get() : undefined;
     }
 
     setControlValue(key: string, value: unknown): void {
-        if (key === 'theme') {
-            this.plugin.setTheme(value === 'linear' || value === 'editorial' || value === 'native' ? value : 'tonal');
-        } else if (key === 'layout') {
-            this.plugin.setLayout(value === 'vertical' ? 'vertical' : 'horizontal');
-        } else if (key === 'showSubfolderBar') {
-            this.plugin.setShowSubfolderBar(value === true);
-            this.refreshDomState();
-        } else if (key === 'showParentFolders') {
-            this.plugin.setShowParentFolders(value === true);
-        } else if (key === 'showCounts') {
-            this.plugin.setShowCounts(value === true);
-        } else if (key === 'autoReveal') {
-            this.plugin.setAutoReveal(value === true);
-        } else if (key === 'redirectBreadcrumbs') {
-            this.plugin.data.redirectBreadcrumbs = value === true;
-            this.plugin.persist();
-        } else if (key === 'hiddenSubfolderNames') {
-            this.plugin.setHiddenSubfolderNames(typeof value === 'string' ? value : '');
-        } else if (key === 'language') {
-            this.plugin.data.language = value === 'zh' || value === 'en' ? value : 'auto';
-            this.plugin.refreshLanguage();
-            this.update();
-        }
+        if (key in this.controls) this.controls[key as SettingKey].set(value);
     }
 }

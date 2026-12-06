@@ -1,9 +1,9 @@
 import { ItemView, Menu, Notice, setIcon, setTooltip, TAbstractFile, TFile, TFolder, WorkspaceLeaf } from 'obsidian';
 import type FolderPinPlugin from './main';
 import {
-    ancestorPaths, browsingPath, comparator, containsPath, directChild, effectiveSortOrder,
-    entryPath, getZone, isSubfolderHidden, normalizeNameKey, PinMarker, revealScroll, revealZone,
-    SortOrder, zoneKey,
+    ancestorPaths, browsingPath, containsPath, directChild, effectiveSortOrder,
+    entryPath, getZone, hiddenNameSet, isSubfolderHidden, normalizeNameKey, PinMarker,
+    revealScroll, revealZone, sortByOrder, SortOrder, zoneKey,
 } from './model';
 import type { TextKey } from './i18n';
 import { createUntitled } from './create';
@@ -17,17 +17,23 @@ import {
 import { DragController, DragHost } from './dnd';
 import { InlineEditorController } from './editor';
 import { attachSeparatorResize } from './resize';
+import { SelectionState } from './selection';
 
 export const VIEW_TYPE = 'folder-pin-view';
+const FILTER_RENDER_LIMIT = 200;
 let nextLabelId = 0;
 
 export class FolderPinView extends ItemView implements MenuHost {
     readonly drag: DragController;
     private readonly editor: InlineEditorController;
+    private readonly selection = new SelectionState();
 
+    private headerEl!: HTMLElement;
     private toolbar!: HTMLElement;
     private navigationEl!: HTMLElement;
+    private parentRow!: HTMLElement;
     private pinBar!: HTMLElement;
+    private pinAddBtn!: HTMLButtonElement;
     private subfolderColumn!: HTMLElement;
     private subfolderBar!: HTMLElement;
     private separator!: HTMLElement;
@@ -47,25 +53,25 @@ export class FolderPinView extends ItemView implements MenuHost {
     private islandMoveBtn!: HTMLButtonElement;
     private islandDeleteBtn!: HTMLButtonElement;
     private islandClearBtn!: HTMLButtonElement;
-    private filterButton!: HTMLButtonElement;
+    private filterButton!: HTMLElement;
 
     private containerLabels: { el: HTMLElement; key: TextKey }[] = [];
     private rows = new Map<string, HTMLElement>();
     private visible: TAbstractFile[] = [];
     private currentSubfolderOrder: string[] = [];
     private pinSignature = '';
+    private pinAddSignature = '';
     private subfolderSignature = '';
     private renderedZone: string | null = null;
-    private focusedPath: string | null = null;
-    private selectedPaths = new Set<string>();
-    private selectionAnchor: string | null = null;
     private lastActive: string | null = null;
     private countCacheRevision = -1;
     private countCache = new Map<string, number>();
 
     private filterOpen = false;
     private filterQuery = '';
+    private filterTotalMatches = 0;
     private filterComposing = false;
+    private filterTimer: number | undefined;
     private typeAhead = '';
     private typeAheadTimer: number | undefined;
     private hoverTarget: HTMLElement | null = null;
@@ -77,23 +83,23 @@ export class FolderPinView extends ItemView implements MenuHost {
     private openingPath: string | null = null;
     private deletingPaths = new Set<string>();
     private frame: number | undefined;
-    private guideFrame: number | undefined;
     private resolutionQuery: MediaQueryList | undefined;
     private closed = false;
+    private pendingSync = false;
     private lastLanguage = '';
 
     constructor(leaf: WorkspaceLeaf, private plugin: FolderPinPlugin) {
         super(leaf);
-        const view = this;
         const dragHost: DragHost = {
             app: this.app,
-            get data() { return plugin.data; },
-            get vaultRevision() { return plugin.vaultRevision; },
-            get contentEl() { return view.contentEl; },
-            get pinBar() { return view.pinBar; },
-            get subfolderBar() { return view.subfolderBar; },
-            get tree() { return view.tree; },
-            get rows() { return view.rows; },
+            data: () => this.plugin.data,
+            vaultRevision: () => this.plugin.vaultRevision,
+            contentEl: () => this.contentEl,
+            parentRow: () => this.parentRow,
+            pinBar: () => this.pinBar,
+            subfolderBar: () => this.subfolderBar,
+            tree: () => this.tree,
+            rows: () => this.rows,
             isBusy: () => this.closed || this.moving || this.editor.isActive(),
             isClosed: () => this.closed,
             t: key => this.t(key),
@@ -108,15 +114,16 @@ export class FolderPinView extends ItemView implements MenuHost {
             pinFolder: path => this.plugin.setPinned(path, true),
             persist: () => this.plugin.persist(),
             renderTree: capture => this.renderTree(capture),
+            runBatch: fn => this.plugin.runBatch(fn),
         };
         this.drag = new DragController(dragHost);
         this.editor = new InlineEditorController({
             app: this.app,
-            get data() { return plugin.data; },
-            get tree() { return view.tree; },
-            get pinBar() { return view.pinBar; },
-            get subfolderBar() { return view.subfolderBar; },
-            get rows() { return view.rows; },
+            data: () => this.plugin.data,
+            tree: () => this.tree,
+            pinBar: () => this.pinBar,
+            subfolderBar: () => this.subfolderBar,
+            rows: () => this.rows,
             isClosed: () => this.closed,
             t: key => this.t(key),
             captureScroll: () => this.captureScroll(),
@@ -125,10 +132,9 @@ export class FolderPinView extends ItemView implements MenuHost {
             renderTree: (capture, editingPath, syncSubfolders) => this.renderTree(capture, editingPath, syncSubfolders),
             focusRow: (path, reveal) => this.focusRow(path, reveal),
             revealRow: row => this.revealRow(row),
-            drawGuides: (row, depth) => this.drawGuides(row, depth),
-            refreshGuides: () => this.refreshGuides(),
-            getFocusedPath: () => this.focusedPath,
-            setFocusedPath: path => { this.focusedPath = path; },
+            getFocusedPath: () => this.selection.focusedPath,
+            setFocusedPath: path => { this.selection.focusedPath = path; },
+            onEditorEnd: () => this.onEditorEnd(),
         });
     }
 
@@ -141,14 +147,32 @@ export class FolderPinView extends ItemView implements MenuHost {
 
     async onOpen(): Promise<void> {
         this.closed = false;
+        this.pendingSync = false;
+        this.pinSignature = '';
+        this.pinAddSignature = '';
+        this.subfolderSignature = '';
         this.contentEl.empty();
         this.contentEl.addClass('fpv-root');
         this.applyTheme();
 
-        this.toolbar = this.contentEl.createDiv({ cls: 'nav-header fpv-toolbar', attr: { role: 'toolbar' } });
+        this.headerEl = this.contentEl.createDiv({ cls: 'nav-header fpv-header' });
+        this.toolbar = this.headerEl.createDiv({ cls: 'nav-buttons-container fpv-toolbar', attr: { role: 'toolbar' } });
         this.navigationEl = this.contentEl.createDiv({ cls: 'fpv-navigation' });
-        const parentColumn = this.navigationEl.createDiv({ cls: 'fpv-column' });
-        this.pinBar = parentColumn.createDiv({ cls: 'fpv-bar fpv-parent-bar', attr: { role: 'tablist' } });
+        const parentColumn = this.navigationEl.createDiv({ cls: 'fpv-column fpv-parent-column' });
+        this.parentRow = parentColumn.createDiv({ cls: 'fpv-parent-row' });
+        this.pinBar = this.parentRow.createDiv({ cls: 'fpv-bar fpv-parent-bar', attr: { role: 'tablist' } });
+        this.pinAddBtn = this.parentRow.createEl('button', {
+            cls: 'fpv-pin-add',
+            attr: { type: 'button' },
+        });
+        this.pinAddBtn.addEventListener('click', () => {
+            new PinFolderModal(
+                this.app,
+                this.data.pinnedFolders,
+                this.t('choosePinFolder'),
+                folder => { void this.plugin.setPinned(folder.path, true); },
+            ).open();
+        });
         this.subfolderColumn = this.navigationEl.createDiv({ cls: 'fpv-column fpv-child-column' });
         this.subfolderBar = this.subfolderColumn.createDiv({ cls: 'fpv-bar fpv-subfolder-bar', attr: { role: 'tablist' } });
 
@@ -163,7 +187,7 @@ export class FolderPinView extends ItemView implements MenuHost {
             getHeight: () => this.data.navigationHeight,
             setHeight: height => this.setNavigationHeight(height),
             persist: () => this.plugin.persist(),
-            registerDomEvent: (el, type, cb) => this.registerDomEvent(el, type as keyof HTMLElementEventMap, cb),
+            registerDomEvent: (el, type, cb) => this.registerDomEvent(el, type, cb),
         }).finish;
 
         this.location = this.contentEl.createDiv({ cls: 'fpv-location', attr: { hidden: '' } });
@@ -183,8 +207,7 @@ export class FolderPinView extends ItemView implements MenuHost {
         });
 
         this.buildFilterBar();
-
-        this.tree = this.contentEl.createDiv({ cls: 'fpv-tree', attr: { role: 'tree', tabindex: '0' } });
+        this.actionIsland = this.contentEl.createEl('aside', { cls: 'fpv-action-island', attr: { hidden: '' } });
         this.buildActionIsland();
 
         this.containerLabels = [];
@@ -192,13 +215,19 @@ export class FolderPinView extends ItemView implements MenuHost {
             [this.toolbar, 'title'],
             [this.pinBar, 'regions'],
             [this.subfolderBar, 'subfolders'],
-            [this.tree, 'files'],
         ] as const) {
             const id = `fpv-label-${++nextLabelId}`;
             const label = this.contentEl.createSpan({ attr: { id, hidden: '' } });
             container.setAttribute('aria-labelledby', id);
             this.containerLabels.push({ el: label, key });
         }
+
+        // Keep .fpv-tree as the last child element inside .view-content for Baseline mobile compatibility.
+        const treeLabelId = `fpv-label-${++nextLabelId}`;
+        const treeLabel = this.contentEl.createSpan({ attr: { id: treeLabelId, hidden: '' } });
+        this.tree = this.contentEl.createDiv({ cls: 'fpv-tree', attr: { role: 'tree', tabindex: '0' } });
+        this.tree.setAttribute('aria-labelledby', treeLabelId);
+        this.containerLabels.push({ el: treeLabel, key: 'files' });
 
         this.attachBarListeners();
         this.attachTreeListeners();
@@ -207,7 +236,7 @@ export class FolderPinView extends ItemView implements MenuHost {
             () => this.currentSubfolderOrder,
             () => this.drag.dragPreviewParent ?? this.data.activeFolderPath,
         );
-        this.drag.attachTree(() => this.selectedPaths);
+        this.drag.attachTree(() => this.selection.selectedPaths);
 
         this.registerDomEvent(this.contentEl.doc, 'dragend', () => this.drag.clear());
         this.registerDomEvent(this.contentEl.doc, 'drop', () => this.drag.clear());
@@ -215,9 +244,9 @@ export class FolderPinView extends ItemView implements MenuHost {
             if (event.key === 'Escape') this.drag.clear();
         });
         this.registerDomEvent(this.contentEl.win, 'blur', () => this.drag.clear());
-        this.registerDomEvent(this.contentEl.win, 'resize', () => this.refreshGuides());
 
         this.watchResolution();
+        this.syncHairlineWidth();
         this.localize();
         if (this.data.autoReveal) this.revealActive();
     }
@@ -229,7 +258,7 @@ export class FolderPinView extends ItemView implements MenuHost {
         this.finishResize(false);
         this.drag.clear();
         if (this.frame !== undefined) this.contentEl.win.cancelAnimationFrame(this.frame);
-        if (this.guideFrame !== undefined) this.contentEl.win.cancelAnimationFrame(this.guideFrame);
+        if (this.filterTimer !== undefined) this.contentEl.win.clearTimeout(this.filterTimer);
         if (this.typeAheadTimer !== undefined) this.contentEl.win.clearTimeout(this.typeAheadTimer);
         this.resolutionQuery?.removeEventListener('change', this.onResolutionChange);
         this.editor.cancel();
@@ -238,7 +267,6 @@ export class FolderPinView extends ItemView implements MenuHost {
 
     onResize(): void {
         this.schedulePinReveal();
-        this.refreshGuides();
     }
 
     localize(): void {
@@ -259,6 +287,11 @@ export class FolderPinView extends ItemView implements MenuHost {
 
     sync(): void {
         if (!this.tree || this.closed) return;
+        if (this.editor.isActive()) {
+            this.pendingSync = true;
+            return;
+        }
+        this.pendingSync = false;
         if (this.lastLanguage !== this.plugin.language) { this.localize(); return; }
         this.applyTheme();
         this.validateSubfolder();
@@ -271,6 +304,13 @@ export class FolderPinView extends ItemView implements MenuHost {
         }
         this.renderPins();
         this.renderTree(false, undefined, false);
+    }
+
+    private onEditorEnd(): void {
+        if (this.pendingSync && !this.closed) {
+            this.pendingSync = false;
+            this.sync();
+        }
     }
 
     refreshTheme(): void {
@@ -288,7 +328,6 @@ export class FolderPinView extends ItemView implements MenuHost {
         this.drag.clear();
         this.applyLayout();
         this.schedulePinReveal();
-        this.refreshGuides();
     }
 
     private applyLayout(): void {
@@ -321,11 +360,20 @@ export class FolderPinView extends ItemView implements MenuHost {
         this.updateToolbar();
     }
 
-    private tool(icon: string, key: TextKey, handler: (event: MouseEvent) => void): HTMLButtonElement {
-        const button = this.toolbar.createEl('button', { cls: 'clickable-icon nav-action-button fpv-tool', attr: { type: 'button' } });
+    private tool(icon: string, key: TextKey, handler: (event: Event) => void): HTMLElement {
+        const button = this.toolbar.createDiv({
+            cls: 'clickable-icon nav-action-button fpv-tool',
+            attr: { role: 'button', tabindex: '0' },
+        });
         setIcon(button, icon);
         setTooltip(button, this.t(key));
         button.addEventListener('click', handler);
+        button.addEventListener('keydown', event => {
+            if (event.key === 'Enter' || event.key === ' ') {
+                event.preventDefault();
+                handler(event);
+            }
+        });
         return button;
     }
 
@@ -357,11 +405,26 @@ export class FolderPinView extends ItemView implements MenuHost {
         this.filterInput.addEventListener('compositionstart', () => { this.filterComposing = true; });
         this.filterInput.addEventListener('compositionend', () => {
             this.filterComposing = false;
+            if (this.filterTimer !== undefined) {
+                this.contentEl.win.clearTimeout(this.filterTimer);
+                this.filterTimer = undefined;
+            }
             applyFilter();
         });
         this.filterInput.addEventListener('input', () => {
             if (this.filterComposing) return;
-            applyFilter();
+            if (this.filterTimer !== undefined) {
+                this.contentEl.win.clearTimeout(this.filterTimer);
+                this.filterTimer = undefined;
+            }
+            if (!this.filterInput.value.trim() || this.app.vault.getAllLoadedFiles().length <= 400) {
+                applyFilter();
+                return;
+            }
+            this.filterTimer = this.contentEl.win.setTimeout(() => {
+                this.filterTimer = undefined;
+                applyFilter();
+            }, 60);
         });
         this.filterInput.addEventListener('keydown', event => {
             if (event.key === 'Escape') {
@@ -382,6 +445,10 @@ export class FolderPinView extends ItemView implements MenuHost {
             }
         });
         this.filterClearBtn.addEventListener('click', () => {
+            if (this.filterTimer !== undefined) {
+                this.contentEl.win.clearTimeout(this.filterTimer);
+                this.filterTimer = undefined;
+            }
             this.filterInput.value = '';
             this.filterQuery = '';
             this.filterClearBtn.hidden = true;
@@ -394,18 +461,17 @@ export class FolderPinView extends ItemView implements MenuHost {
     }
 
     private buildActionIsland(): void {
-        this.actionIsland = this.contentEl.createDiv({ cls: 'fpv-action-island', attr: { hidden: '' } });
         this.islandCount = this.actionIsland.createSpan({ cls: 'fpv-island-count', attr: { role: 'status', 'aria-live': 'polite' } });
         this.islandOpenBtn = this.actionIsland.createEl('button', { cls: 'clickable-icon fpv-island-btn', attr: { type: 'button' } });
         setIcon(this.islandOpenBtn, 'files');
         this.islandOpenBtn.addEventListener('click', () => {
-            const files = [...this.selectedPaths].filter(p => this.app.vault.getAbstractFileByPath(p) instanceof TFile);
+            const files = [...this.selection.selectedPaths].filter(p => this.app.vault.getAbstractFileByPath(p) instanceof TFile);
             if (files.length) void this.openSelected(files);
         });
         this.islandMoveBtn = this.actionIsland.createEl('button', { cls: 'clickable-icon fpv-island-btn', attr: { type: 'button' } });
         setIcon(this.islandMoveBtn, 'folder-input');
         this.islandMoveBtn.addEventListener('click', () => {
-            const paths = [...this.selectedPaths];
+            const paths = [...this.selection.selectedPaths];
             if (!paths.length) return;
             new MoveFolderModal(
                 this.app, paths, this.t('vault'), this.t('chooseFolder'),
@@ -415,7 +481,7 @@ export class FolderPinView extends ItemView implements MenuHost {
         });
         this.islandDeleteBtn = this.actionIsland.createEl('button', { cls: 'clickable-icon fpv-island-btn is-danger', attr: { type: 'button' } });
         setIcon(this.islandDeleteBtn, 'trash-2');
-        this.islandDeleteBtn.addEventListener('click', () => openBatchDelete(this, [...this.selectedPaths]));
+        this.islandDeleteBtn.addEventListener('click', () => openBatchDelete(this, [...this.selection.selectedPaths]));
         this.islandClearBtn = this.actionIsland.createEl('button', { cls: 'clickable-icon fpv-island-btn', attr: { type: 'button' } });
         setIcon(this.islandClearBtn, 'x');
         this.islandClearBtn.addEventListener('click', () => this.clearSelection());
@@ -430,6 +496,10 @@ export class FolderPinView extends ItemView implements MenuHost {
             this.filterInput.focus();
             this.filterInput.select();
         } else if (this.filterQuery || this.filterInput.value) {
+            if (this.filterTimer !== undefined) {
+                this.contentEl.win.clearTimeout(this.filterTimer);
+                this.filterTimer = undefined;
+            }
             this.filterInput.value = '';
             this.filterQuery = '';
             this.filterClearBtn.hidden = true;
@@ -445,7 +515,10 @@ export class FolderPinView extends ItemView implements MenuHost {
         this.filterGlobalBtn.hidden = !root || root.isRoot() || !searchAvailable(this.app);
 
         if (this.filterQuery) {
-            this.filterCountEl.setText(String(this.visible.length));
+            const countText = this.filterTotalMatches > this.visible.length
+                ? `${this.visible.length}/${this.filterTotalMatches}`
+                : String(this.visible.length);
+            this.filterCountEl.setText(countText);
             this.filterCountEl.hidden = false;
         } else {
             this.filterCountEl.hidden = true;
@@ -486,18 +559,19 @@ export class FolderPinView extends ItemView implements MenuHost {
 
     private updateActionIsland(): void {
         if (!this.actionIsland) return;
-        const count = this.selectedPaths.size;
-        this.actionIsland.hidden = count < 2;
-        if (count < 2) return;
+        const count = this.selection.selectedPaths.size;
+        const open = count >= 2;
+        this.actionIsland.hidden = !open;
+        this.contentEl.toggleClass('has-action-island', open);
+        if (!open) return;
         this.islandCount.setText(`${count}`);
-        const hasFiles = [...this.selectedPaths].some(p => this.app.vault.getAbstractFileByPath(p) instanceof TFile);
+        const hasFiles = [...this.selection.selectedPaths].some(p => this.app.vault.getAbstractFileByPath(p) instanceof TFile);
         this.islandOpenBtn.hidden = !hasFiles;
     }
 
     clearSelection(): void {
-        this.selectedPaths.clear();
-        this.selectionAnchor = null;
-        this.updateSelection();
+        this.selection.clear(this.rows);
+        this.updateActionIsland();
     }
 
     async searchFolder(folder = this.rootFolder(), queryTerm = ''): Promise<void> {
@@ -516,10 +590,10 @@ export class FolderPinView extends ItemView implements MenuHost {
                 bar.scrollLeft += event.deltaY * (event.deltaMode === 1 ? 16 : event.deltaMode === 2 ? bar.clientWidth : 1);
                 if (old !== bar.scrollLeft) event.preventDefault();
             }, { passive: false });
-            this.registerDomEvent(bar, 'scroll', () => this.updateOverflow());
+            this.registerDomEvent(bar, 'scroll', () => this.updateBarOverflow(bar), { passive: true });
             this.registerDomEvent(bar, 'dragover', event => this.drag.scrollDuringDrag(bar, event));
             this.registerDomEvent(bar, 'dragleave', event => {
-                if (!event.relatedTarget || !bar.contains(event.relatedTarget as Node)) this.updateOverflow();
+                if (!event.relatedTarget || !bar.contains(event.relatedTarget as Node)) this.updateBarOverflow(bar);
             });
             this.registerDomEvent(bar, 'mouseover', event => {
                 const btn = (event.target as Element).closest<HTMLElement>('.fpv-pin[data-path]');
@@ -535,16 +609,6 @@ export class FolderPinView extends ItemView implements MenuHost {
 
         // Delegated click, contextmenu, keyboard and conditional overflow tooltip for pinBar
         this.registerDomEvent(this.pinBar, 'click', event => {
-            const add = (event.target as Element).closest('.fpv-pin-add');
-            if (add) {
-                new PinFolderModal(
-                    this.app,
-                    this.data.pinnedFolders,
-                    this.t('choosePinFolder'),
-                    folder => { void this.plugin.setPinned(folder.path, true); },
-                ).open();
-                return;
-            }
             const btn = (event.target as Element).closest<HTMLElement>('.fpv-pin[data-path]');
             if (btn?.dataset.path) this.selectRegion(btn.dataset.path);
         });
@@ -618,12 +682,12 @@ export class FolderPinView extends ItemView implements MenuHost {
     }
 
     private attachTreeListeners(): void {
-        this.registerDomEvent(this.tree, 'scroll', () => { this.captureScroll(); this.plugin.persistScroll(); });
+        this.registerDomEvent(this.tree, 'scroll', () => { this.captureScroll(); this.plugin.persistScroll(); }, { passive: true });
         this.registerDomEvent(this.tree, 'keydown', event => this.onTreeKey(event));
         this.registerDomEvent(this.tree, 'focusin', event => {
             const row = (event.target as Element).closest<HTMLElement>('.fpv-row[data-path]');
             if (row?.dataset.path) {
-                this.focusedPath = row.dataset.path;
+                this.selection.focusedPath = row.dataset.path;
                 this.updateTabStops();
             }
         });
@@ -663,13 +727,13 @@ export class FolderPinView extends ItemView implements MenuHost {
         const targetEl = event.target as Element;
         const row = targetEl.closest<HTMLElement>('.fpv-row[data-path]');
         if (!row?.dataset.path) {
-            if (this.selectedPaths.size > 1) this.clearSelection();
+            if (this.selection.selectedPaths.size > 1) this.clearSelection();
             return;
         }
         const path = row.dataset.path;
         const file = this.app.vault.getAbstractFileByPath(path);
         if (!file) return;
-        this.focusedPath = path;
+        this.selection.focusedPath = path;
 
         // Arrow toggle on a folder
         if (targetEl.closest('.fpv-arrow') && file instanceof TFolder && !row.classList.contains('fpv-pinned-note')) {
@@ -724,10 +788,10 @@ export class FolderPinView extends ItemView implements MenuHost {
         if (!file) return;
         event.preventDefault();
         event.stopPropagation();
-        if (!this.selectedPaths.has(path)) this.selectOnly(path);
-        this.focusedPath = path;
+        if (!this.selection.selectedPaths.has(path)) this.selectOnly(path);
+        this.selection.focusedPath = path;
         row.focus({ preventScroll: true });
-        this.fileMenu(file).showAtMouseEvent(event);
+        this.fileMenu(file)?.showAtMouseEvent(event);
     }
 
     private setNavigationHeight(height: number): void {
@@ -790,9 +854,20 @@ export class FolderPinView extends ItemView implements MenuHost {
         return btn;
     }
 
+    private syncBarCounts(bar: HTMLElement): void {
+        bar.querySelectorAll<HTMLElement>('.fpv-pin[data-path]').forEach(btn => {
+            const path = btn.dataset.path;
+            const folder = path ? this.app.vault.getAbstractFileByPath(path) : null;
+            const countEl = btn.querySelector<HTMLElement>('.fpv-count');
+            if (countEl && folder instanceof TFolder) {
+                const text = String(this.folderCount(folder));
+                if (countEl.textContent !== text) countEl.setText(text);
+            }
+        });
+    }
+
     private renderPins(): void {
-        const countKey = this.data.showCounts ? this.plugin.vaultRevision : 0;
-        const signature = JSON.stringify([this.data.pinnedFolders, this.data.pinMarkers, this.data.showCounts, countKey, this.plugin.language]);
+        const signature = JSON.stringify([this.data.pinnedFolders, this.data.pinMarkers, this.data.showCounts, this.plugin.language]);
         if (signature !== this.pinSignature) {
             const scroll = this.pinBar.scrollLeft;
             const scrollTop = this.pinBar.scrollTop;
@@ -804,22 +879,29 @@ export class FolderPinView extends ItemView implements MenuHost {
                 const count = this.data.showCounts && folder instanceof TFolder ? this.folderCount(folder) : undefined;
                 this.appendPinButton(this.pinBar, path, 'fpv-pin', this.data.pinMarkers[path], count);
             });
-            const addBtn = this.pinBar.createEl('button', {
-                cls: 'fpv-pin-add' + (this.data.pinnedFolders.length === 0 ? ' is-empty-cta' : ''),
-                attr: { type: 'button', 'aria-label': this.t('pinFolder') },
-            });
-            setIcon(addBtn, 'plus');
-            if (this.data.pinnedFolders.length === 0) {
-                addBtn.createSpan({ text: this.t('pinFolder') });
-            } else {
-                setTooltip(addBtn, this.t('pinFolder'));
-            }
             this.pinBar.scrollLeft = scroll;
             this.pinBar.scrollTop = scrollTop;
             this.updatePinSelection();
             if (hadFocus) this.activePin()?.focus({ preventScroll: true });
         } else {
+            if (this.data.showCounts) this.syncBarCounts(this.pinBar);
             this.updatePinSelection();
+        }
+        const empty = this.data.pinnedFolders.length === 0;
+        this.pinBar.hidden = empty;
+        const addSignature = JSON.stringify([empty, this.plugin.language]);
+        if (addSignature !== this.pinAddSignature) {
+            this.pinAddSignature = addSignature;
+            this.pinAddBtn.toggleClass('is-empty-cta', empty);
+            this.pinAddBtn.setAttribute('aria-label', this.t('pinFolder'));
+            this.pinAddBtn.empty();
+            setIcon(this.pinAddBtn, 'plus');
+            if (empty) {
+                this.pinAddBtn.createSpan({ text: this.t('pinFolder') });
+                this.pinAddBtn.removeAttribute('title');
+            } else {
+                setTooltip(this.pinAddBtn, this.t('pinFolder'));
+            }
         }
         this.renderSubfolders();
         this.schedulePinReveal();
@@ -841,19 +923,23 @@ export class FolderPinView extends ItemView implements MenuHost {
     private renderSubfolders(): void {
         const parent = this.drag.dragPreviewParent ?? this.data.activeFolderPath;
         const folder = parent ? this.app.vault.getAbstractFileByPath(parent) : null;
+        const nameKeys = hiddenNameSet(this.data);
         const children = folder instanceof TFolder
-            ? folder.children.filter((file): file is TFolder => file instanceof TFolder && !isSubfolderHidden(this.data, file.path))
+            ? folder.children.filter((file): file is TFolder => file instanceof TFolder && !isSubfolderHidden(this.data, file.path, nameKeys))
             : [];
-        const names = comparator('name-asc', this.plugin.language === 'zh' ? 'zh-CN' : 'en');
-        const paths = children.sort((a, b) => names({ name: a.name, folder: true }, { name: b.name, folder: true })).map(f => f.path);
+        const paths = sortByOrder(
+            children,
+            'name-asc',
+            this.plugin.language === 'zh' ? 'zh-CN' : 'en',
+            child => ({ name: child.name, folder: true }),
+        ).map(f => f.path);
         const saved = parent ? this.data.subfolderOrders[zoneKey(parent)] ?? [] : [];
         const currentPaths = new Set(paths);
         const savedPaths = new Set(saved);
         const order = [...saved.filter(p => currentPaths.has(p)), ...paths.filter(p => !savedPaths.has(p))];
         this.currentSubfolderOrder = order;
 
-        const countKey = this.data.showCounts ? this.plugin.vaultRevision : 0;
-        const signature = JSON.stringify([parent, this.data.showSubfolderBar, order, this.data.showCounts, countKey, this.plugin.language]);
+        const signature = JSON.stringify([parent, this.data.showSubfolderBar, order, this.data.showCounts, this.plugin.language]);
         if (signature !== this.subfolderSignature) {
             const sameParent = this.subfolderBar.dataset.parent === (parent ?? '');
             const scroll = sameParent ? this.subfolderBar.scrollLeft : 0;
@@ -886,6 +972,8 @@ export class FolderPinView extends ItemView implements MenuHost {
                     .find(b => b.dataset.path === (focusedTab ?? this.data.activeSubfolderPath)) ?? this.activePin())
                     ?.focus({ preventScroll: true });
             }
+        } else if (this.data.showCounts && this.data.showSubfolderBar && parent) {
+            this.syncBarCounts(this.subfolderBar);
         }
         this.subfolderBar.hidden = !this.data.showSubfolderBar || (!order.length && !this.subfolderBar.querySelector('.fpv-drag-source'));
         this.subfolderBar.querySelectorAll<HTMLButtonElement>('.fpv-pin:not(.fpv-drag-source)').forEach((button, index) => {
@@ -923,10 +1011,15 @@ export class FolderPinView extends ItemView implements MenuHost {
 
     private resetTransientState(): void {
         this.creationId++;
+        this.pendingSync = false;
         this.editor.cancel();
-        this.focusedPath = null;
-        this.selectedPaths.clear();
-        this.selectionAnchor = null;
+        this.selection.focusedPath = null;
+        this.selection.selectedPaths.clear();
+        this.selection.selectionAnchor = null;
+        if (this.filterTimer !== undefined) {
+            this.contentEl.win.clearTimeout(this.filterTimer);
+            this.filterTimer = undefined;
+        }
         if (this.filterOpen && this.filterQuery) {
             this.filterInput.value = '';
             this.filterQuery = '';
@@ -967,15 +1060,18 @@ export class FolderPinView extends ItemView implements MenuHost {
         });
     }
 
+    private updateBarOverflow(bar: HTMLElement): void {
+        const vertical = this.data.layout === 'vertical';
+        const scroll = vertical ? bar.scrollTop : bar.scrollLeft;
+        const viewport = vertical ? bar.clientHeight : bar.clientWidth;
+        const size = vertical ? bar.scrollHeight : bar.scrollWidth;
+        bar.toggleClass('has-before', scroll > 1);
+        bar.toggleClass('has-after', scroll + viewport < size - 1);
+    }
+
     private updateOverflow(): void {
-        for (const bar of [this.pinBar, this.subfolderBar]) {
-            const vertical = this.data.layout === 'vertical';
-            const scroll = vertical ? bar.scrollTop : bar.scrollLeft;
-            const viewport = vertical ? bar.clientHeight : bar.clientWidth;
-            const size = vertical ? bar.scrollHeight : bar.scrollWidth;
-            bar.toggleClass('has-before', scroll > 1);
-            bar.toggleClass('has-after', scroll + viewport < size - 1);
-        }
+        this.updateBarOverflow(this.pinBar);
+        this.updateBarOverflow(this.subfolderBar);
     }
 
     canBrowseFolder(): boolean { return !!this.tree && !this.closed && !this.moving && !this.editor.isBusy(); }
@@ -1010,15 +1106,15 @@ export class FolderPinView extends ItemView implements MenuHost {
         const active = this.app.workspace.getActiveFile();
         if (active && containsPath(targetRoot, active.path)) {
             for (const anc of ancestorPaths(active.path, targetRoot)) expanded.add(anc);
-            this.focusedPath = active.path;
+            this.selection.focusedPath = active.path;
         } else if (path && path !== targetRoot) {
-            this.focusedPath = path;
+            this.selection.focusedPath = path;
         }
         zone.expanded = [...expanded];
 
         this.plugin.persist();
         this.plugin.refreshViews();
-        const row = this.focusedPath ? this.rows.get(this.focusedPath) : null;
+        const row = this.selection.focusedPath ? this.rows.get(this.selection.focusedPath) : null;
         if (row) this.revealRow(row);
         this.schedulePinReveal();
         return true;
@@ -1047,29 +1143,31 @@ export class FolderPinView extends ItemView implements MenuHost {
         if (syncSubfolders) this.renderSubfolders();
         if (capture) this.captureScroll();
         const hadFocus = this.tree.contains(this.contentEl.doc.activeElement);
-        const previousIndex = this.visible.findIndex(file => file.path === this.focusedPath);
-        this.tree.empty();
+        const previousIndex = this.visible.findIndex(file => file.path === this.selection.focusedPath);
+        this.selection.resetDom();
         this.rows.clear();
         this.visible = [];
+        this.filterTotalMatches = 0;
         const zonePath = browsingPath(this.data);
         this.renderedZone = zoneKey(zonePath);
         const root = this.rootFolder();
+        const frag = this.contentEl.doc.createDocumentFragment();
 
         if (root && this.filterQuery) {
-            this.drawFiltered(root, this.filterQuery);
+            this.drawFiltered(frag, root, this.filterQuery);
         } else if (root) {
             const pinnedFiles = this.collectPinnedNotes(root, zonePath);
             const pinnedSet = new Set(pinnedFiles.map(f => f.path));
             let dividerEl: HTMLElement | null = null;
             if (pinnedFiles.length) {
                 pinnedFiles.forEach((file, index) => {
-                    this.drawRow(file, 0, index, pinnedFiles.length, false, undefined, true);
+                    this.drawRow(frag, file, 0, index, pinnedFiles.length, false, undefined, true);
                 });
-                dividerEl = this.tree.createDiv({ cls: 'fpv-pinned-divider' });
+                dividerEl = frag.createDiv({ cls: 'fpv-pinned-divider' });
             }
             const beforeRegular = this.visible.length;
             const hideFolders = this.hidesParentFolders();
-            this.drawChildren(root, 0, new Set(getZone(this.data).expanded), hideFolders, editingPath, pinnedSet);
+            this.drawChildren(frag, root, 0, new Set(getZone(this.data).expanded), hideFolders, editingPath, pinnedSet);
             if (dividerEl && this.visible.length === beforeRegular) {
                 dividerEl.remove();
             }
@@ -1077,9 +1175,9 @@ export class FolderPinView extends ItemView implements MenuHost {
 
         if (!this.visible.length) {
             if (!root || this.filterQuery || root.children.length === 0) {
-                this.tree.createDiv({ cls: 'fpv-empty', text: root ? this.t('empty') : this.t('missing') });
+                frag.createDiv({ cls: 'fpv-empty', text: root ? this.t('empty') : this.t('missing') });
             } else if (this.hidesParentFolders() && this.currentSubfolderOrder.length > 0) {
-                const box = this.tree.createDiv({ cls: 'fpv-subfolders-empty' });
+                const box = frag.createDiv({ cls: 'fpv-subfolders-empty' });
                 box.createDiv({ cls: 'fpv-subfolders-empty-label', text: this.t('browseSubfoldersHint') });
                 const chips = box.createDiv({ cls: 'fpv-empty-chips' });
                 for (const subPath of this.currentSubfolderOrder) {
@@ -1091,26 +1189,24 @@ export class FolderPinView extends ItemView implements MenuHost {
                     chip.addEventListener('click', () => this.selectSubfolder(subPath));
                 }
             } else if (this.hidesParentFolders()) {
-                this.tree.createDiv({ cls: 'fpv-empty', text: this.t('empty') });
+                frag.createDiv({ cls: 'fpv-empty', text: this.t('empty') });
             }
         }
 
-        const visiblePaths = new Set(this.visible.map(file => file.path));
-        this.selectedPaths = new Set([...this.selectedPaths].filter(path => visiblePaths.has(path)));
-        if (this.selectionAnchor && !visiblePaths.has(this.selectionAnchor)) this.selectionAnchor = null;
+        this.tree.replaceChildren(frag);
+        this.selection.prune(new Set(this.visible.map(file => file.path)));
 
         this.tree.scrollTop = this.filterQuery ? 0 : getZone(this.data).scrollTop;
-        if (!this.focusedPath || !this.rows.has(this.focusedPath)) {
+        if (!this.selection.focusedPath || !this.rows.has(this.selection.focusedPath)) {
             const active = this.app.workspace.getActiveFile()?.path;
-            this.focusedPath = active && this.rows.has(active) ? active
+            this.selection.focusedPath = active && this.rows.has(active) ? active
                 : this.visible[Math.max(0, Math.min(previousIndex, this.visible.length - 1))]?.path ?? null;
         }
         this.updateHighlight();
         this.updateSelection();
         this.updateTabStops();
-        if (hadFocus && !this.filterOpen) this.focusRow(this.focusedPath, false);
+        if (hadFocus && !this.filterOpen) this.focusRow(this.selection.focusedPath, false);
         this.updateToolbar();
-        this.refreshGuides();
     }
 
     private collectPinnedNotes(_root: TFolder, zonePath: string | null): TFile[] {
@@ -1124,7 +1220,7 @@ export class FolderPinView extends ItemView implements MenuHost {
         return pinnedFiles;
     }
 
-    private drawFiltered(root: TFolder, query: string): void {
+    private drawFiltered(container: ParentNode, root: TFolder, query: string): void {
         const needle = normalizeNameKey(query);
         const matchPath = needle.includes('/');
         const matches: TAbstractFile[] = [];
@@ -1136,21 +1232,30 @@ export class FolderPinView extends ItemView implements MenuHost {
             }
         };
         walk(root);
-        const compare = comparator(effectiveSortOrder(this.data, browsingPath(this.data)), this.plugin.language === 'zh' ? 'zh-CN' : 'en');
-        matches.sort((a, b) => compare(
-            { name: a.name, folder: a instanceof TFolder, mtime: a instanceof TFile ? a.stat.mtime : 0, ctime: a instanceof TFile ? a.stat.ctime : 0 },
-            { name: b.name, folder: b instanceof TFolder, mtime: b instanceof TFile ? b.stat.mtime : 0, ctime: b instanceof TFile ? b.stat.ctime : 0 },
-        ));
+        const sorted = sortByOrder(
+            matches,
+            effectiveSortOrder(this.data, browsingPath(this.data)),
+            this.plugin.language === 'zh' ? 'zh-CN' : 'en',
+            file => ({
+                name: file.name,
+                folder: file instanceof TFolder,
+                mtime: file instanceof TFile ? file.stat.mtime : 0,
+                ctime: file instanceof TFile ? file.stat.ctime : 0,
+            }),
+        );
+        this.filterTotalMatches = sorted.length;
+        const shown = sorted.slice(0, FILTER_RENDER_LIMIT);
         const rootPrefix = root.isRoot() ? '' : root.path + '/';
-        matches.forEach((file, index) => {
+        shown.forEach((file, index) => {
             const relParent = file.parent && file.parent !== root
                 ? (rootPrefix && file.parent.path.startsWith(rootPrefix) ? file.parent.path.slice(rootPrefix.length) : file.parent.path)
                 : undefined;
-            this.drawRow(file, 0, index, matches.length, false, relParent, false, matchPath ? undefined : needle);
+            this.drawRow(container, file, 0, index, shown.length, false, relParent, false, matchPath ? undefined : needle);
         });
     }
 
     private drawChildren(
+        container: ParentNode,
         root: TFolder,
         depth: number,
         expanded: Set<string>,
@@ -1159,13 +1264,7 @@ export class FolderPinView extends ItemView implements MenuHost {
         skipRootPaths?: Set<string>,
     ): void {
         const order = effectiveSortOrder(this.data, browsingPath(this.data));
-        const compare = comparator(order, this.plugin.language === 'zh' ? 'zh-CN' : 'en');
-        const sortInfo = (file: TAbstractFile) => ({
-            name: file.name,
-            folder: file instanceof TFolder,
-            mtime: file instanceof TFile ? file.stat.mtime : 0,
-            ctime: file instanceof TFile ? file.stat.ctime : 0,
-        });
+        const locale = this.plugin.language === 'zh' ? 'zh-CN' : 'en';
         const stack: { file: TAbstractFile; depth: number; index: number; count: number }[] = [];
         const pushChildren = (folder: TFolder, level: number) => {
             const children = folder.children.filter(file => {
@@ -1174,7 +1273,12 @@ export class FolderPinView extends ItemView implements MenuHost {
                 if (hideRootFolders && folder === root && file instanceof TFolder && file.path !== editingPath) return false;
                 return true;
             });
-            const sorted = [...children].sort((a, b) => compare(sortInfo(a), sortInfo(b)));
+            const sorted = sortByOrder(children, order, locale, file => ({
+                name: file.name,
+                folder: file instanceof TFolder,
+                mtime: file instanceof TFile ? file.stat.mtime : 0,
+                ctime: file instanceof TFile ? file.stat.ctime : 0,
+            }));
             for (let index = sorted.length - 1; index >= 0; index--) {
                 stack.push({ file: sorted[index], depth: level, index, count: sorted.length });
             }
@@ -1182,7 +1286,7 @@ export class FolderPinView extends ItemView implements MenuHost {
         pushChildren(root, depth);
         while (stack.length) {
             const { file, depth: level, index, count } = stack.pop()!;
-            this.drawRow(file, level, index, count, expanded.has(file.path));
+            this.drawRow(container, file, level, index, count, expanded.has(file.path));
             if (file instanceof TFolder && expanded.has(file.path)) pushChildren(file, level + 1);
         }
     }
@@ -1205,6 +1309,7 @@ export class FolderPinView extends ItemView implements MenuHost {
     }
 
     private drawRow(
+        container: ParentNode,
         file: TAbstractFile,
         depth: number,
         index: number,
@@ -1215,12 +1320,13 @@ export class FolderPinView extends ItemView implements MenuHost {
         highlightNeedle?: string,
     ): void {
         const folder = file instanceof TFolder;
-        const row = this.tree.createDiv({
-            cls: 'tree-item-self fpv-row' + (folder ? ' fpv-folder' : ' fpv-file') + (pinned ? ' fpv-pinned-note' : ''),
+        const row = container.createDiv({
+            cls: 'fpv-row' + (folder ? ' fpv-folder' : ' fpv-file') + (pinned ? ' fpv-pinned-note' : '') + (depth > 0 ? ' has-guides' : ''),
             attr: {
                 role: 'treeitem',
                 tabindex: '-1',
                 draggable: 'true',
+                'aria-selected': 'false',
                 'data-path': file.path,
                 'aria-level': String(depth + 1),
                 'aria-posinset': String(index + 1),
@@ -1228,7 +1334,6 @@ export class FolderPinView extends ItemView implements MenuHost {
             },
         });
         row.style.setProperty('--fpv-depth', String(depth));
-        this.drawGuides(row, depth);
         const arrow = row.createSpan({ cls: 'fpv-arrow', attr: { 'aria-hidden': 'true' } });
         if (folder && subpath === undefined) {
             setIcon(arrow, 'chevron-right');
@@ -1255,14 +1360,7 @@ export class FolderPinView extends ItemView implements MenuHost {
         this.visible.push(file);
     }
 
-    private drawGuides(row: HTMLElement, depth: number): void {
-        for (let level = 0; level < depth; level++) {
-            const guide = row.createSpan({ cls: 'fpv-guide', attr: { 'aria-hidden': 'true' } });
-            guide.style.setProperty('--fpv-guide-level', String(level));
-        }
-    }
-
-    private onResolutionChange = (): void => { this.watchResolution(); this.refreshGuides(); };
+    private onResolutionChange = (): void => { this.watchResolution(); this.syncHairlineWidth(); };
     private watchResolution(): void {
         this.resolutionQuery?.removeEventListener('change', this.onResolutionChange);
         if (typeof this.contentEl.win.matchMedia !== 'function') return;
@@ -1270,14 +1368,10 @@ export class FolderPinView extends ItemView implements MenuHost {
         this.resolutionQuery.addEventListener('change', this.onResolutionChange);
     }
 
-    refreshGuides(): void {
-        if (this.closed || !this.tree) return;
-        if (this.guideFrame !== undefined) this.contentEl.win.cancelAnimationFrame(this.guideFrame);
-        this.guideFrame = this.contentEl.win.requestAnimationFrame(() => {
-            this.guideFrame = undefined;
-            const ratio = this.contentEl.win.devicePixelRatio || 1;
-            this.tree.style.setProperty('--fpv-guide-width', `${1 / ratio}px`);
-        });
+    private syncHairlineWidth(): void {
+        if (this.closed || !this.contentEl) return;
+        const ratio = this.contentEl.win.devicePixelRatio || 1;
+        this.contentEl.style.setProperty('--fpv-hairline-px', `${1 / ratio}px`);
     }
 
     private expandFolderPreview(folder: TFolder, onHighlightRefresh: () => void): void {
@@ -1286,12 +1380,10 @@ export class FolderPinView extends ItemView implements MenuHost {
         const zone = getZone(this.data);
         zone.expanded = [...new Set([...zone.expanded, folder.path])];
         const next = row.nextSibling;
-        const previousLength = this.visible.length;
+        const frag = this.contentEl.doc.createDocumentFragment();
         // Insert only new rows; rebuilding the tree detaches the browser's native drag source.
-        this.drawChildren(folder, Number(row.style.getPropertyValue('--fpv-depth')) + 1, new Set(zone.expanded));
-        for (const file of this.visible.slice(previousLength)) {
-            this.tree.insertBefore(this.rows.get(file.path)!, next);
-        }
+        this.drawChildren(frag, folder, Number(row.style.getPropertyValue('--fpv-depth')) + 1, new Set(zone.expanded));
+        this.tree.insertBefore(frag, next);
         const byPath = new Map(this.visible.map(file => [file.path, file]));
         this.visible = Array.from(this.tree.querySelectorAll<HTMLElement>('.fpv-row')).map(el => byPath.get(el.dataset.path!)!);
         row.setAttribute('aria-expanded', 'true');
@@ -1299,7 +1391,6 @@ export class FolderPinView extends ItemView implements MenuHost {
         this.updateHighlight();
         this.updateSelection();
         this.updateTabStops();
-        this.refreshGuides();
         this.plugin.persist();
     }
 
@@ -1320,59 +1411,62 @@ export class FolderPinView extends ItemView implements MenuHost {
         if (plan.error) { this.reportError(this.t(plan.error)); return; }
         if (!plan.moves.length) return;
         this.moving = true;
-        this.plugin.beginMoveBatch();
         const navigationId = this.navigationId;
         const originParent = this.data.activeFolderPath ? this.app.vault.getAbstractFileByPath(this.data.activeFolderPath) : null;
         let completed = 0;
         try {
-            for (const move of plan.moves) {
-                const { file, from } = move;
-                if (this.app.vault.getAbstractFileByPath(from) !== file) throw new Error(this.t('missing'));
-                const current = planMove(this.app.vault, [from], target);
-                if (current.error) throw new Error(this.t(current.error));
-                if (!current.moves.length) { move.path = file.path; continue; }
-                move.path = current.moves[0].path;
-                await this.app.fileManager.renameFile(file, move.path);
-                completed++;
-                this.plugin.recordMoveDestination(target.path);
-            }
-            if (this.closed || this.navigationId !== navigationId || this.data.activeFolderPath !== (originParent?.path ?? null)) return;
-            const region = this.data.pinnedFolders.includes(target.path) ? target.path
-                : preferredRegion && this.data.pinnedFolders.includes(preferredRegion) && containsPath(preferredRegion, target.path)
-                    ? preferredRegion : this.data.activeFolderPath;
-            if (this.data.pinnedFolders.includes(target.path) || region !== this.data.activeFolderPath) {
-                this.captureScroll();
-                this.data.browseFolderPath = null;
-            }
-            if (region !== this.data.activeFolderPath) {
-                this.captureScroll();
-                this.data.activeFolderPath = region;
-                this.data.activeSubfolderPath = null;
-            }
-            const child = region && directChild(region, target.path) ? target.path
-                : !this.data.showParentFolders && !this.data.browseFolderPath
-                    ? this.containingSubfolder(region, target.path) : null;
-            if (this.data.showSubfolderBar && child && !isSubfolderHidden(this.data, child)) {
-                this.captureScroll();
-                this.data.activeSubfolderPath = child;
-            } else if (!containsPath(browsingPath(this.data), target.path)) {
-                this.captureScroll();
-                this.data.activeSubfolderPath = null;
-            }
-            const root = browsingPath(this.data);
-            if (containsPath(root, target.path)) {
-                const zone = getZone(this.data);
-                zone.expanded = [...new Set([...zone.expanded, ...ancestorPaths(plan.moves[0].path, root), ...(target.path !== root ? [target.path] : [])])];
-                this.focusedPath = plan.moves[0].path;
-                this.selectedPaths = new Set(plan.moves.map(m => m.path));
-                this.selectionAnchor = plan.moves[0].path;
-            }
-            this.plugin.persist();
-        } catch (error) {
-            this.reportError(`${this.t('moveProgress')}: ${completed}/${plan.moves.length}. ` + (error instanceof Error ? error.message : String(error)));
+            await this.plugin.runBatch(async () => {
+                try {
+                    for (const move of plan.moves) {
+                        const { file, from } = move;
+                        if (this.app.vault.getAbstractFileByPath(from) !== file) throw new Error(this.t('missing'));
+                        const current = planMove(this.app.vault, [from], target);
+                        if (current.error) throw new Error(this.t(current.error));
+                        if (!current.moves.length) { move.path = file.path; continue; }
+                        move.path = current.moves[0].path;
+                        await this.app.fileManager.renameFile(file, move.path);
+                        completed++;
+                    }
+                    if (completed > 0) this.plugin.recordMoveDestination(target.path);
+                    if (this.closed || this.navigationId !== navigationId || this.data.activeFolderPath !== (originParent?.path ?? null)) return;
+                    const region = this.data.pinnedFolders.includes(target.path) ? target.path
+                        : preferredRegion && this.data.pinnedFolders.includes(preferredRegion) && containsPath(preferredRegion, target.path)
+                            ? preferredRegion : this.data.activeFolderPath;
+                    if (this.data.pinnedFolders.includes(target.path) || region !== this.data.activeFolderPath) {
+                        this.captureScroll();
+                        this.data.browseFolderPath = null;
+                    }
+                    if (region !== this.data.activeFolderPath) {
+                        this.captureScroll();
+                        this.data.activeFolderPath = region;
+                        this.data.activeSubfolderPath = null;
+                    }
+                    const child = region && directChild(region, target.path) ? target.path
+                        : !this.data.showParentFolders && !this.data.browseFolderPath
+                            ? this.containingSubfolder(region, target.path) : null;
+                    if (this.data.showSubfolderBar && child && !isSubfolderHidden(this.data, child)) {
+                        this.captureScroll();
+                        this.data.activeSubfolderPath = child;
+                    } else if (!containsPath(browsingPath(this.data), target.path)) {
+                        this.captureScroll();
+                        this.data.activeSubfolderPath = null;
+                    }
+                    const root = browsingPath(this.data);
+                    if (containsPath(root, target.path)) {
+                        const zone = getZone(this.data);
+                        zone.expanded = [...new Set([...zone.expanded, ...ancestorPaths(plan.moves[0].path, root), ...(target.path !== root ? [target.path] : [])])];
+                        this.selection.focusedPath = plan.moves[0].path;
+                        this.selection.selectedPaths = new Set(plan.moves.map(m => m.path));
+                        this.selection.selectionAnchor = plan.moves[0].path;
+                    }
+                    this.plugin.persist();
+                } catch (error) {
+                    if (completed > 0) this.plugin.recordMoveDestination(target.path);
+                    this.reportError(`${this.t('moveProgress')}: ${completed}/${plan.moves.length}. ` + (error instanceof Error ? error.message : String(error)));
+                }
+            });
         } finally {
             this.moving = false;
-            this.plugin.endMoveBatch();
             const row = this.rows.get(plan.moves[0].path);
             if (row && this.navigationId === navigationId) this.revealRow(row);
         }
@@ -1469,13 +1563,11 @@ export class FolderPinView extends ItemView implements MenuHost {
     }
 
     private updateHighlight(): void {
-        const path = this.app.workspace.getActiveFile()?.path;
-        this.rows.forEach((row, rowPath) => row.toggleClass('is-active', rowPath === path));
+        this.selection.updateHighlight(this.rows, this.app.workspace.getActiveFile()?.path);
     }
 
     private updateTabStops(): void {
-        this.tree.tabIndex = this.rows.size ? -1 : 0;
-        this.rows.forEach((row, path) => { row.tabIndex = path === this.focusedPath ? 0 : -1; });
+        this.selection.updateTabStops(this.tree, this.rows);
     }
 
     private revealRow(row: HTMLElement): void {
@@ -1487,7 +1579,7 @@ export class FolderPinView extends ItemView implements MenuHost {
     }
 
     private focusRow(path: string | null, reveal = true): void {
-        this.focusedPath = path;
+        this.selection.focusedPath = path;
         this.updateTabStops();
         const row = path ? this.rows.get(path) : null;
         (row ?? this.tree).focus({ preventScroll: true });
@@ -1495,35 +1587,23 @@ export class FolderPinView extends ItemView implements MenuHost {
     }
 
     private updateSelection(): void {
-        this.rows.forEach((row, path) => {
-            const selected = this.selectedPaths.has(path);
-            row.toggleClass('is-selected', selected);
-            row.setAttribute('aria-selected', String(selected));
-        });
+        this.selection.updateSelection(this.rows);
         this.updateActionIsland();
     }
 
     private selectOnly(path: string): void {
-        this.selectedPaths = new Set([path]);
-        this.selectionAnchor = path;
-        this.updateSelection();
+        this.selection.selectOnly(path, this.rows);
+        this.updateActionIsland();
     }
 
     private toggleSelection(path: string): void {
-        if (this.selectedPaths.has(path)) this.selectedPaths.delete(path);
-        else this.selectedPaths.add(path);
-        this.selectionAnchor = path;
-        this.updateSelection();
+        this.selection.toggle(path, this.rows);
+        this.updateActionIsland();
     }
 
     private selectRange(path: string, add = false): void {
-        const end = this.visible.findIndex(file => file.path === path);
-        const start = this.visible.findIndex(file => file.path === this.selectionAnchor);
-        if (start < 0 || end < 0) { this.selectOnly(path); return; }
-        const selected = add ? new Set(this.selectedPaths) : new Set<string>();
-        for (let index = Math.min(start, end); index <= Math.max(start, end); index++) selected.add(this.visible[index].path);
-        this.selectedPaths = selected;
-        this.updateSelection();
+        this.selection.selectRange(this.visible, path, this.rows, add);
+        this.updateActionIsland();
     }
 
     private onTreeKey(event: KeyboardEvent): void {
@@ -1541,11 +1621,11 @@ export class FolderPinView extends ItemView implements MenuHost {
         }
         if ((event.ctrlKey || event.metaKey) && event.key.toLowerCase() === 'a') {
             event.preventDefault();
-            this.selectedPaths = new Set(this.visible.map(file => file.path));
-            this.updateSelection();
+            this.selection.selectAll(this.visible, this.rows);
+            this.updateActionIsland();
             return;
         }
-        const index = this.visible.findIndex(file => file.path === this.focusedPath);
+        const index = this.visible.findIndex(file => file.path === this.selection.focusedPath);
         const file = this.visible[index];
         if (!file) return;
 
@@ -1582,8 +1662,8 @@ export class FolderPinView extends ItemView implements MenuHost {
             case 'F2': this.startRename(file); break;
             case 'Delete':
             case 'Backspace':
-                if (this.selectedPaths.size > 1 && this.selectedPaths.has(file.path)) {
-                    openBatchDelete(this, [...this.selectedPaths]);
+                if (this.selection.selectedPaths.size > 1 && this.selection.selectedPaths.has(file.path)) {
+                    openBatchDelete(this, [...this.selection.selectedPaths]);
                 } else {
                     void this.deleteFile(file);
                 }
@@ -1629,8 +1709,8 @@ export class FolderPinView extends ItemView implements MenuHost {
 
     private showKeyboardMenu(file: TAbstractFile): void {
         const rect = this.rows.get(file.path)?.getBoundingClientRect();
-        if (!this.selectedPaths.has(file.path)) this.selectOnly(file.path);
-        if (rect) this.fileMenu(file).showAtPosition({ x: rect.left + 24, y: rect.bottom });
+        if (!this.selection.selectedPaths.has(file.path)) this.selectOnly(file.path);
+        if (rect) this.fileMenu(file)?.showAtPosition({ x: rect.left + 24, y: rect.bottom });
     }
 
     async openFile(file: TFile, mode: false | 'tab' | 'split' | 'window' = false): Promise<void> {
@@ -1652,18 +1732,19 @@ export class FolderPinView extends ItemView implements MenuHost {
         this.plugin.extendFileMenu(menu, file);
     }
 
-    private fileMenu(file: TAbstractFile, context: FolderMenuContext = 'tree'): Menu {
-        if (this.selectedPaths.size > 1 && this.selectedPaths.has(file.path)) {
-            return buildMultiSelectionMenu(this, [...this.selectedPaths]);
+    private fileMenu(file: TAbstractFile, context: FolderMenuContext = 'tree'): Menu | null {
+        if (this.selection.selectedPaths.size > 1 && this.selection.selectedPaths.has(file.path)) {
+            return buildMultiSelectionMenu(this, [...this.selection.selectedPaths]);
         }
         if (file instanceof TFolder) return buildFolderMenu(this, file, context);
-        return buildFileMenu(this, file as TFile);
+        if (file instanceof TFile) return buildFileMenu(this, file);
+        return null;
     }
 
     async duplicate(file: TFile): Promise<void> {
         try {
             const copy = await duplicateFile(this.app, file);
-            this.focusedPath = copy.path;
+            this.selection.focusedPath = copy.path;
             this.renderTree();
             await this.openFile(copy, false);
         } catch (error) {
@@ -1695,19 +1776,21 @@ export class FolderPinView extends ItemView implements MenuHost {
     }
 
     async deleteBatch(paths: string[]): Promise<void> {
-        for (const path of paths) {
-            if (this.deletingPaths.has(path)) continue;
-            const file = this.app.vault.getAbstractFileByPath(path);
-            if (!file) continue;
-            this.deletingPaths.add(path);
-            try {
-                await this.app.fileManager.trashFile(file);
-            } catch (error) {
-                this.reportError(error);
-            } finally {
-                this.deletingPaths.delete(path);
+        await this.plugin.runBatch(async () => {
+            for (const path of paths) {
+                if (this.deletingPaths.has(path)) continue;
+                const file = this.app.vault.getAbstractFileByPath(path);
+                if (!file) continue;
+                this.deletingPaths.add(path);
+                try {
+                    await this.app.fileManager.trashFile(file);
+                } catch (error) {
+                    this.reportError(error);
+                } finally {
+                    this.deletingPaths.delete(path);
+                }
             }
-        }
+        });
     }
 
     private reportError(error: unknown): void {
@@ -1733,7 +1816,7 @@ export class FolderPinView extends ItemView implements MenuHost {
             if (this.app.vault.getAbstractFileByPath(created.path) !== created || !containsPath(region, created.path)) return;
             const zone = getZone(this.data);
             zone.expanded = [...new Set([...zone.expanded, ...ancestorPaths(created.path, region)])];
-            this.focusedPath = created.path;
+            this.selection.focusedPath = created.path;
             this.renderTree();
             const row = this.rows.get(created.path);
             if (row) this.revealRow(row);

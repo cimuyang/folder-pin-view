@@ -95,6 +95,38 @@ try {
     await page.screenshot({ path: path.join(output, 'horizontal-tonal-light-320.png') });
     checks.push('horizontal tonal layout');
 
+    // Adversarial theme compatibility check (Baseline column .nav-header + unhovered collapse + harsh button reset)
+    await page.evaluate(() => {
+        const style = document.createElement('style');
+        style.id = 'adversarial-baseline';
+        style.textContent = `
+            .nav-header { display: flex; flex-direction: column; align-items: center; padding: 8px 16px; }
+            .nav-header:first-child:not(:hover) .nav-buttons-container { gap: 4px !important; padding: 0 !important; }
+            .nav-header:first-child:not(:hover) .nav-buttons-container .nav-action-button { padding: 2px !important; }
+            .nav-header:first-child:not(:hover) .nav-buttons-container svg { width: 0px; height: 0px; }
+            button:not(.clickable-icon) { border: 2px solid red; box-shadow: 0 4px 0 blue; min-width: 120px; }
+        `;
+        document.head.append(style);
+    });
+    const collapsed = await page.evaluate(() => {
+        const bar = document.querySelector('.fpv-toolbar')!.getBoundingClientRect();
+        const pin = getComputedStyle(document.querySelector('.fpv-pin')!);
+        return { h: bar.height, border: pin.borderTopWidth, shadow: pin.boxShadow };
+    });
+    assert.ok(collapsed.h < 14, `expected Baseline collapsed toolbar height < 14, got ${collapsed.h}`);
+    assert.equal(collapsed.border, '0px');
+    assert.equal(collapsed.shadow, 'none');
+    await page.hover('.fpv-header');
+    const expanded = await page.evaluate(() =>
+        [...document.querySelectorAll('.fpv-tool')].map(el => {
+            const r = el.getBoundingClientRect();
+            return { x: r.x, y: r.y };
+        }));
+    assert.equal(expanded.length, 5);
+    assert.ok(expanded.every((r, i) => (i === 0 || expanded[i - 1].x < r.x) && Math.abs(r.y - expanded[0].y) < 2));
+    await page.evaluate(() => document.getElementById('adversarial-baseline')?.remove());
+    checks.push('adversarial Baseline & global button theme compatibility');
+
     assert.deepEqual(errors, []);
     await writeFile(path.join(output, 'result.json'), JSON.stringify({ checks, errors }, null, 2));
     console.log(JSON.stringify({ checks, errors }, null, 2));

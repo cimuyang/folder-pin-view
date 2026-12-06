@@ -1,4 +1,4 @@
-import { App, TAbstractFile, TFile, TFolder } from 'obsidian';
+import { App, TAbstractFile, TFile } from 'obsidian';
 import { directChild, entryPath, normalizeNameKey, PluginData, validName } from './model';
 import type { TextKey } from './i18n';
 
@@ -12,11 +12,11 @@ interface EditorState {
 
 export interface EditorHost {
     app: App;
-    data: PluginData;
-    tree: HTMLElement;
-    pinBar: HTMLElement;
-    subfolderBar: HTMLElement;
-    rows: Map<string, HTMLElement>;
+    data(): PluginData;
+    tree(): HTMLElement;
+    pinBar(): HTMLElement;
+    subfolderBar(): HTMLElement;
+    rows(): Map<string, HTMLElement>;
     isClosed(): boolean;
     t(key: TextKey): string;
     captureScroll(): void;
@@ -25,10 +25,9 @@ export interface EditorHost {
     renderTree(capture?: boolean, editingPath?: string, syncSubfolders?: boolean): void;
     focusRow(path: string | null, reveal?: boolean): void;
     revealRow(row: HTMLElement): void;
-    drawGuides(row: HTMLElement, depth: number): void;
-    refreshGuides(): void;
     getFocusedPath(): string | null;
     setFocusedPath(path: string | null): void;
+    onEditorEnd(): void;
 }
 
 /** Manages inline row and shortcut chip renaming with IME-safe keyboard/blur semantics. */
@@ -66,20 +65,22 @@ export class InlineEditorController {
             this.host.setFocusedPath(path);
         };
 
-        const row = this.host.rows.get(file.path);
+        const row = this.host.rows().get(file.path);
         if (row) {
             this.attachRowEditor(row, initial, performRename);
             return;
         }
 
-        const subChip = Array.from(this.host.subfolderBar.querySelectorAll<HTMLElement>('.fpv-subfolder'))
+        const subBar = this.host.subfolderBar();
+        const pinBar = this.host.pinBar();
+        const subChip = Array.from(subBar.querySelectorAll<HTMLElement>('.fpv-subfolder'))
             .find(el => el.dataset.path === file.path);
-        const pinChip = !subChip ? Array.from(this.host.pinBar.querySelectorAll<HTMLElement>('.fpv-pin'))
+        const pinChip = !subChip ? Array.from(pinBar.querySelectorAll<HTMLElement>('.fpv-pin'))
             .find(el => el.dataset.path === file.path) : undefined;
         const chip = subChip ?? pinChip;
         if (chip) {
-            const hostEl = chip.ownerDocument.createElement('div');
-            hostEl.className = 'fpv-chip-editor';
+            const bar = subChip ? subBar : pinBar;
+            const hostEl = bar.createDiv('fpv-chip-editor');
             chip.after(hostEl);
             chip.hidden = true;
             this.beginEditor(hostEl, initial, performRename, () => {
@@ -91,29 +92,30 @@ export class InlineEditorController {
         }
 
         // Fallback if item wasn't currently rendered (e.g. collapsed): reveal in tree if possible.
-        if (this.host.data.activeFolderPath && directChild(this.host.data.activeFolderPath, file.path)) {
+        const data = this.host.data();
+        if (data.activeFolderPath && directChild(data.activeFolderPath, file.path)) {
             this.host.captureScroll();
-            this.host.data.activeSubfolderPath = null;
-            this.host.data.browseFolderPath = null;
+            data.activeSubfolderPath = null;
+            data.browseFolderPath = null;
             this.host.persist();
         }
         this.host.renderTree(true, file.path);
-        const fallbackRow = this.host.rows.get(file.path);
+        const fallbackRow = this.host.rows().get(file.path);
         if (fallbackRow) this.attachRowEditor(fallbackRow, initial, performRename);
     }
 
     private attachRowEditor(row: HTMLElement, initial: string, performRename: (value: string) => Promise<void>): void {
-        const hostEl = this.host.tree.createDiv('fpv-editor-row');
+        const tree = this.host.tree();
+        const hostEl = tree.createDiv('fpv-editor-row');
         const depth = Number(row.style.getPropertyValue('--fpv-depth')) || 0;
         hostEl.style.setProperty('--fpv-depth', String(depth));
-        this.host.drawGuides(hostEl, depth);
+        if (depth > 0) hostEl.addClass('has-guides');
         row.after(hostEl);
         row.hidden = true;
         this.beginEditor(hostEl, initial, performRename, () => {
             this.host.renderTree();
             this.host.focusRow(this.host.getFocusedPath(), false);
         });
-        this.host.refreshGuides();
     }
 
     private beginEditor(
@@ -143,6 +145,7 @@ export class InlineEditorController {
                 this.editor = null;
                 hostEl.remove();
                 restore();
+                this.host.onEditorEnd();
             },
             commit: async () => {
                 if (editor.busy || this.editor !== editor) return;
@@ -163,9 +166,10 @@ export class InlineEditorController {
                     hostEl.remove();
                     restore();
                     const focused = this.host.getFocusedPath();
-                    const row = focused ? this.host.rows.get(focused) : null;
+                    const row = focused ? this.host.rows().get(focused) : null;
                     if (row) this.host.revealRow(row);
                     this.host.persist();
+                    this.host.onEditorEnd();
                 } catch (failure) {
                     if (this.editor !== editor || this.host.isClosed()) return;
                     editor.busy = false;
@@ -208,6 +212,6 @@ export class InlineEditorController {
         });
         input.focus({ preventScroll: true });
         input.select();
-        if (hostEl.parentElement === this.host.tree) this.host.revealRow(hostEl);
+        if (hostEl.parentElement === this.host.tree()) this.host.revealRow(hostEl);
     }
 }

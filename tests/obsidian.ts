@@ -1,13 +1,15 @@
 // Small public-API test double. Used only by the test/visual harness, never shipped.
 export function installDom(win: Window & typeof globalThis): void {
     const proto = win.HTMLElement.prototype as any;
+    const nodeProto = win.Node.prototype as any;
     proto.empty = function () { this.replaceChildren(); };
     proto.addClass = function (...names: string[]) { this.classList.add(...names); };
     proto.removeClass = function (...names: string[]) { this.classList.remove(...names); };
     proto.toggleClass = function (name: string, value: boolean) { this.classList.toggle(name, value); };
     proto.setText = function (text: string) { this.textContent = text; };
-    proto.createEl = function (tag: string, info: any = {}) {
-        const el = this.ownerDocument.createElement(tag);
+    nodeProto.createEl = function (tag: string, info: any = {}) {
+        const doc = this.ownerDocument ?? this;
+        const el = doc.createElement(tag);
         if (typeof info === 'string') info = { cls: info };
         if (info.cls) el.className = info.cls;
         if (info.text) el.textContent = info.text;
@@ -17,8 +19,8 @@ export function installDom(win: Window & typeof globalThis): void {
         this.append(el);
         return el;
     };
-    proto.createDiv = function (info: any) { return this.createEl('div', info); };
-    proto.createSpan = function (info: any) { return this.createEl('span', info); };
+    nodeProto.createDiv = function (info: any) { return this.createEl('div', info); };
+    nodeProto.createSpan = function (info: any) { return this.createEl('span', info); };
     Object.defineProperty(proto, 'doc', { get() { return this.ownerDocument; }, configurable: true });
     Object.defineProperty(proto, 'win', { get() { return this.ownerDocument.defaultView; }, configurable: true });
 }

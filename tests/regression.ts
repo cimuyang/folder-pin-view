@@ -1,5 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { readdirSync, readFileSync } from 'node:fs';
+import path from 'node:path';
 import { JSDOM } from 'jsdom';
 import {
     ancestorPaths, browsingPath, comparator, containsPath, effectiveSortOrder, entryPath, getZone,
@@ -1118,4 +1120,148 @@ test('filter bar highlights matches, reports count, and Enter acts on top item e
         h.key(filterInput, 'Enter');
         assert.equal(h.plugin.data.activeSubfolderPath, 'A/SubFolderMatch');
     } finally { await h.close(); }
+});
+
+test('native-contract header, zero-DOM guides, accessible pin-add drop, and action-island state', async () => {
+    const h = await harness();
+    try {
+        assert.ok(h.el.firstElementChild?.classList.contains('nav-header'));
+        assert.ok(h.el.firstElementChild?.classList.contains('fpv-header'));
+        const toolbar = h.el.querySelector('.nav-header > .nav-buttons-container.fpv-toolbar')!;
+        assert.ok(toolbar);
+        assert.equal(toolbar.querySelectorAll('.clickable-icon.nav-action-button.fpv-tool').length, 5);
+        assert.ok(h.el.lastElementChild?.classList.contains('fpv-tree'));
+        assert.equal(h.el.querySelector('.fpv-action-island')?.tagName, 'ASIDE');
+
+        // Keyboard Enter on tool opens inline filter
+        h.key(h.tool(3), 'Enter');
+        assert.equal(h.el.querySelector<HTMLElement>('.fpv-filter')!.hidden, false);
+        h.key(h.el.querySelector('.fpv-filter-input')!, 'Escape');
+
+        // Zero-DOM indent guides & no .tree-item-self leakage
+        h.row('A/Sub').click();
+        const deepRow = h.row('A/Sub/deep.md');
+        assert.equal(deepRow.classList.contains('tree-item-self'), false);
+        assert.equal(deepRow.querySelector('.fpv-guide'), null);
+        assert.ok(deepRow.classList.contains('has-guides'));
+        assert.equal(deepRow.style.getPropertyValue('--fpv-depth'), '1');
+
+        // Pin-add sits outside tablist and accepts folder drop-to-pin
+        const addBtn = h.el.querySelector<HTMLButtonElement>('.fpv-pin-add')!;
+        assert.equal(addBtn.closest('[role="tablist"]'), null);
+        h.add('DropPin/note.md');
+        h.app.dragManager.draggable = { type: 'folder', file: h.files.get('DropPin') };
+        dragEvent(h, addBtn, 'dragover');
+        dragEvent(h, addBtn, 'drop');
+        await settle();
+        assert.ok(h.plugin.data.pinnedFolders.includes('DropPin'));
+
+        // .has-action-island class mirrors selection >= 2
+        h.pin('A').click();
+        selectPair(h);
+        assert.equal(h.el.classList.contains('has-action-island'), true);
+        h.view.clearSelection();
+        assert.equal(h.el.classList.contains('has-action-island'), false);
+    } finally { await h.close(); }
+});
+
+test('inline chip rename survives concurrent vault create and flushes deferred sync on commit', async () => {
+    const h = await harness({ showParentFolders: false });
+    try {
+        h.view.startRename(h.files.get('A/Sub')!);
+        const editorInput = h.el.querySelector<HTMLInputElement>('.fpv-chip-editor .fpv-input')!;
+        assert.ok(editorInput);
+
+        // Concurrent vault mutation while renaming must not wipe the active chip editor
+        h.add('A/Concurrent', true);
+        h.plugin.vaultRevision++;
+        h.plugin.refreshViews();
+        assert.equal(editorInput.isConnected, true);
+
+        editorInput.value = 'SubRenamed';
+        h.key(editorInput, 'Enter');
+        await settle();
+        assert.ok(h.files.has('A/SubRenamed'));
+        assert.ok(subtab(h, 'A/Concurrent'));
+    } finally { await h.close(); }
+});
+
+test('batch delete refreshes once and clean v7 startup avoids needless saveData writes', async () => {
+    const h = await harness();
+    try {
+        let renders = 0;
+        const originalRender = h.view.renderTree.bind(h.view);
+        h.view.renderTree = (...args: Parameters<typeof originalRender>) => { renders++; return originalRender(...args); };
+        await h.view.deleteBatch(['A/one.md', 'A/two.md']);
+        assert.equal(renders, 1);
+    } finally { await h.close(); }
+
+    const dom = new JSDOM('<!doctype html><body></body>', { pretendToBeVisual: true });
+    (globalThis as any).window = dom.window;
+    (globalThis as any).document = dom.window.document;
+    installDom(dom.window as any);
+    try {
+        const env = createApp();
+        env.add('A', true);
+        const cleanPlugin = new FolderPinPlugin(env.app as any, {} as any);
+        (cleanPlugin as any).saved = normalizeData({ version: 7, pinnedFolders: ['A'], activeFolderPath: 'A' });
+        await cleanPlugin.onload();
+        env.app.workspace.layoutCallback();
+        await new Promise(resolve => setTimeout(resolve, 250));
+        assert.equal(cleanPlugin.savedSnapshots.length, 0);
+        cleanPlugin.onunload();
+        (cleanPlugin as any).events.forEach((ref: any) => ref.off());
+
+        const dirtyPlugin = new FolderPinPlugin(env.app as any, {} as any);
+        (dirtyPlugin as any).saved = normalizeData({ version: 7, pinnedFolders: ['A', 'Gone'], activeFolderPath: 'A' });
+        await dirtyPlugin.onload();
+        env.app.workspace.layoutCallback();
+        await new Promise(resolve => setTimeout(resolve, 250));
+        assert.equal(dirtyPlugin.savedSnapshots.length, 1);
+        assert.deepEqual(dirtyPlugin.data.pinnedFolders, ['A']);
+        dirtyPlugin.onunload();
+        (dirtyPlugin as any).events.forEach((ref: any) => ref.off());
+    } finally { dom.window.close(); }
+});
+
+test('MoveFolderModal collision guard, in-place count sync, and filter cap work cleanly', async () => {
+    const h = await harness({ showCounts: true });
+    try {
+        // Pre-filtered MoveFolderModal rejects folders when two selected items collide in name
+        h.add('A/Sub/one.md');
+        const picker = new MoveFolderModal(h.app as any, ['A/one.md', 'A/Sub/one.md'], 'Vault', 'Move', () => {});
+        assert.equal(picker.getItems().some(f => f.path === 'B'), false);
+
+        // showCounts updates .fpv-count text in place without recreating .fpv-pin DOM buttons
+        h.plugin.refreshViews();
+        const pinA = h.pin('A');
+        const beforeCount = pinA.querySelector('.fpv-count')!.textContent;
+        h.add('A/extra.md');
+        h.plugin.vaultRevision++;
+        h.plugin.refreshViews();
+        assert.equal(h.pin('A'), pinA);
+        assert.equal(Number(pinA.querySelector('.fpv-count')!.textContent), Number(beforeCount) + 1);
+
+        // Filter cap limits rendered rows to 200 and reports 200/205
+        for (let i = 1; i <= 205; i++) h.add(`A/CapMatch ${String(i).padStart(3, '0')}.md`);
+        h.view.toggleFilter(true);
+        const filterInput = h.el.querySelector<HTMLInputElement>('.fpv-filter-input')!;
+        filterInput.value = 'CapMatch';
+        filterInput.dispatchEvent(new h.dom.window.Event('input', { bubbles: true }));
+        assert.equal(h.el.querySelectorAll('.fpv-row').length, 200);
+        assert.equal(h.el.querySelector('.fpv-filter-count')!.textContent, '200/205');
+    } finally { await h.close(); }
+});
+
+test('CSS and TypeScript static hygiene checks pass with zero lint suppressions', () => {
+    const css = readFileSync(path.resolve('styles.css'), 'utf8');
+    assert.equal(css.includes('!important'), false);
+    assert.equal(css.includes(':has('), false);
+    const srcFiles = readdirSync(path.resolve('src')).filter(f => f.endsWith('.ts'));
+    for (const file of srcFiles) {
+        const src = readFileSync(path.resolve('src', file), 'utf8');
+        assert.equal(/document\.createElement/.test(src), false, `${file}: document.createElement`);
+        assert.equal(/\bas\s+(TFile|TFolder)\b/.test(src), false, `${file}: as TFile/TFolder`);
+        assert.equal(/:\s*any\b/.test(src), false, `${file}: explicit any`);
+    }
 });

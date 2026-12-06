@@ -5,7 +5,11 @@ export interface ResizeHost {
     getHeight(): number;
     setHeight(height: number): void;
     persist(): void;
-    registerDomEvent(el: HTMLElement, type: string, cb: (event: any) => void): void;
+    registerDomEvent<K extends keyof HTMLElementEventMap>(
+        el: HTMLElement,
+        type: K,
+        cb: (event: HTMLElementEventMap[K]) => void,
+    ): void;
 }
 
 /** Handles vertical navigation separator pointer dragging, keyboard adjustments, and double-click reset. */

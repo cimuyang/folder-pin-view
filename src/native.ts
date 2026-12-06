@@ -108,7 +108,8 @@ export function startNativeDrag(app: App, event: DragEvent, files: TAbstractFile
         || typeof manager.dragFile !== 'function' || typeof manager.dragFolder !== 'function') return null;
     const first = files[0];
     const payload = files.length > 1 ? manager.dragFiles(event, files)
-        : first instanceof TFile ? manager.dragFile(event, first) : manager.dragFolder(event, first as TFolder);
+        : first instanceof TFile ? manager.dragFile(event, first)
+        : first instanceof TFolder ? manager.dragFolder(event, first) : null;
     if (!payload) return null;
     try {
         manager.updateSource?.(elements, 'is-being-dragged');

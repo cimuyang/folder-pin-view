@@ -6,13 +6,14 @@ import { importExternalFiles, nativeDragPaths, startNativeDrag } from './native'
 
 export interface DragHost {
     app: App;
-    data: PluginData;
-    vaultRevision: number;
-    contentEl: HTMLElement;
-    pinBar: HTMLElement;
-    subfolderBar: HTMLElement;
-    tree: HTMLElement;
-    rows: Map<string, HTMLElement>;
+    data(): PluginData;
+    vaultRevision(): number;
+    contentEl(): HTMLElement;
+    parentRow(): HTMLElement;
+    pinBar(): HTMLElement;
+    subfolderBar(): HTMLElement;
+    tree(): HTMLElement;
+    rows(): Map<string, HTMLElement>;
     isBusy(): boolean;
     isClosed(): boolean;
     t(key: TextKey): string;
@@ -27,6 +28,7 @@ export interface DragHost {
     pinFolder(path: string): Promise<void>;
     persist(): void;
     renderTree(capture?: boolean): void;
+    runBatch<T>(fn: () => Promise<T>): Promise<T>;
 }
 
 export class DragController {
@@ -52,12 +54,12 @@ export class DragController {
     }
 
     private isVertical(bar: HTMLElement): boolean {
-        return bar === this.host.tree || this.host.data.layout === 'vertical';
+        return bar === this.host.tree() || this.host.data().layout === 'vertical';
     }
 
     private midpointEdge(event: DragEvent, button: HTMLElement): 'before' | 'after' {
         const rect = button.getBoundingClientRect();
-        const vertical = this.host.data.layout === 'vertical';
+        const vertical = this.host.data().layout === 'vertical';
         const size = vertical ? rect.height : rect.width;
         const pos = vertical ? event.clientY - rect.top : event.clientX - rect.left;
         return size > 0 && pos > size / 2 ? 'after' : 'before';
@@ -110,14 +112,14 @@ export class DragController {
         this.fileDrag = null;
         this.subfolderDrag = null;
         this.pinDragPath = null;
-        this.host.contentEl
+        this.host.contentEl()
             .querySelectorAll('.fpv-drop-target, .fpv-drop-invalid, .is-dragging, .fpv-insert-before, .fpv-insert-after')
             .forEach(el => el.classList.remove('fpv-drop-target', 'fpv-drop-invalid', 'is-dragging', 'fpv-insert-before', 'fpv-insert-after'));
-        const retainedSource = this.host.subfolderBar?.querySelector('.fpv-drag-source');
+        const retainedSource = this.host.subfolderBar()?.querySelector('.fpv-drag-source');
         if (retainedSource) retainedSource.remove();
         if (this.dragPreviewParent !== null || retainedSource) {
             this.dragPreviewParent = null;
-            this.host.pinBar.querySelectorAll('.is-drag-preview').forEach(el => el.classList.remove('is-drag-preview'));
+            this.host.pinBar().querySelectorAll('.is-drag-preview').forEach(el => el.classList.remove('is-drag-preview'));
             if (!this.host.isClosed()) this.host.renderSubfolders();
         }
     }
@@ -132,7 +134,7 @@ export class DragController {
     }
 
     highlightDropFolder(folder: TFolder): void {
-        const start = this.host.rows.get(folder.path);
+        const start = this.host.rows().get(folder.path);
         if (!start) return;
         for (let row: HTMLElement | null = start; row?.dataset.path &&
             containsPath(folder.path, row.dataset.path); row = row.nextElementSibling as HTMLElement | null) {
@@ -144,20 +146,20 @@ export class DragController {
     }
 
     private cancelDragHover(): void {
-        if (this.hoverTimer !== undefined) this.host.contentEl.win.clearTimeout(this.hoverTimer);
+        if (this.hoverTimer !== undefined) this.host.contentEl().win.clearTimeout(this.hoverTimer);
         this.hoverTimer = undefined;
         this.hoverParent = null;
     }
 
     cancelFolderHover(): void {
-        if (this.folderHoverTimer !== undefined) this.host.contentEl.win.clearTimeout(this.folderHoverTimer);
+        if (this.folderHoverTimer !== undefined) this.host.contentEl().win.clearTimeout(this.folderHoverTimer);
         this.folderHoverTimer = undefined;
         this.hoverFolder = null;
     }
 
     private stopDragScroll(): void {
         this.dragScroll = null;
-        if (this.dragScrollFrame !== undefined) this.host.contentEl.win.cancelAnimationFrame(this.dragScrollFrame);
+        if (this.dragScrollFrame !== undefined) this.host.contentEl().win.cancelAnimationFrame(this.dragScrollFrame);
         this.dragScrollFrame = undefined;
     }
 
@@ -180,27 +182,29 @@ export class DragController {
             if (!delta) return;
             if (vertical) state.bar.scrollTop += delta;
             else state.bar.scrollLeft += delta;
-            this.dragScrollFrame = this.host.contentEl.win.requestAnimationFrame(tick);
+            this.dragScrollFrame = this.host.contentEl().win.requestAnimationFrame(tick);
         };
-        this.dragScrollFrame = this.host.contentEl.win.requestAnimationFrame(tick);
+        this.dragScrollFrame = this.host.contentEl().win.requestAnimationFrame(tick);
     }
 
     private previewParent(path: string): void {
         if (this.hoverParent === path) return;
-        if (!this.host.data.showSubfolderBar || (this.dragPreviewParent ?? this.host.data.activeFolderPath) === path) {
+        const data = this.host.data();
+        if (!data.showSubfolderBar || (this.dragPreviewParent ?? data.activeFolderPath) === path) {
             this.cancelDragHover();
             return;
         }
         this.cancelDragHover();
         this.hoverParent = path;
-        this.hoverTimer = this.host.contentEl.win.setTimeout(() => {
+        this.hoverTimer = this.host.contentEl().win.setTimeout(() => {
             this.hoverTimer = undefined;
             this.hoverParent = null;
-            if (!this.moveDragPaths() || !this.host.data.pinnedFolders.includes(path) ||
+            const currentData = this.host.data();
+            if (!this.moveDragPaths() || !currentData.pinnedFolders.includes(path) ||
                 !(this.host.app.vault.getAbstractFileByPath(path) instanceof TFolder)) return;
             // Preview only the shortcuts; rebuilding the source tree mid-drag detaches native drag sources.
-            this.dragPreviewParent = path === this.host.data.activeFolderPath ? null : path;
-            this.host.pinBar.querySelectorAll<HTMLElement>('.fpv-pin').forEach(button =>
+            this.dragPreviewParent = path === currentData.activeFolderPath ? null : path;
+            this.host.pinBar().querySelectorAll<HTMLElement>('.fpv-pin').forEach(button =>
                 button.toggleClass('is-drag-preview', button.dataset.path === this.dragPreviewParent));
             this.host.renderSubfolders();
         }, 550);
@@ -209,14 +213,14 @@ export class DragController {
     private previewFolder(folder: TFolder): void {
         if (this.hoverFolder === folder.path) return;
         this.cancelFolderHover();
-        const row = this.host.rows.get(folder.path);
+        const row = this.host.rows().get(folder.path);
         if (!row || row.getAttribute('aria-expanded') === 'true') return;
         this.hoverFolder = folder.path;
-        this.folderHoverTimer = this.host.contentEl.win.setTimeout(() => {
+        this.folderHoverTimer = this.host.contentEl().win.setTimeout(() => {
             this.folderHoverTimer = undefined;
             this.hoverFolder = null;
             const paths = this.moveDragPaths();
-            if (!paths || this.host.rows.get(folder.path) !== row) return;
+            if (!paths || this.host.rows().get(folder.path) !== row) return;
             const plan = planMove(this.host.app.vault, paths, folder);
             if (plan.error || !plan.moves.length) return;
             this.host.expandFolderPreview(folder, () => {
@@ -239,21 +243,22 @@ export class DragController {
         event.preventDefault();
         event.stopPropagation();
         if (!opts.isRow) this.cancelFolderHover();
-        if (element !== this.host.tree) this.host.tree.removeClass('fpv-drop-target', 'fpv-drop-invalid');
+        const tree = this.host.tree();
+        if (element !== tree) tree.removeClass('fpv-drop-target', 'fpv-drop-invalid');
 
-        const key = JSON.stringify([this.host.vaultRevision, paths]);
+        const key = JSON.stringify([this.host.vaultRevision(), paths]);
         if (target instanceof TFolder && (this.dropPreview?.key !== key || this.dropPreview.target !== target)) {
             this.dropPreview = { key, target, plan: planMove(this.host.app.vault, paths, target) };
         }
         const plan = target instanceof TFolder ? this.dropPreview!.plan : null;
         const valid = !!plan && !plan.error && plan.moves.length > 0;
-        const folderRow = target instanceof TFolder ? this.host.rows.get(target.path) : undefined;
+        const folderRow = target instanceof TFolder ? this.host.rows().get(target.path) : undefined;
 
         if (!valid || !folderRow || this.dropRows[0] !== folderRow || !opts.isRow) {
             this.clearDropRows();
             if (valid && target instanceof TFolder && opts.isRow) this.highlightDropFolder(target);
         }
-        element.toggleClass('fpv-drop-target', valid && !this.dropRows.length && (!opts.isRow || element === this.host.tree || !folderRow));
+        element.toggleClass('fpv-drop-target', valid && !this.dropRows.length && (!opts.isRow || element === tree || !folderRow));
         element.toggleClass('fpv-drop-invalid', !opts.isTreeRoot && (!plan || !!plan.error));
         if (event.dataTransfer) event.dataTransfer.dropEffect = valid ? 'move' : 'none';
 
@@ -262,7 +267,7 @@ export class DragController {
             this.previewFolder(target);
         }
         const bar = element.closest<HTMLElement>('.fpv-bar');
-        this.scrollDuringDrag(bar ?? this.host.tree, event);
+        this.scrollDuringDrag(bar ?? tree, event);
     }
 
     private handleMoveDrop(event: DragEvent, target: TAbstractFile | null): void {
@@ -287,7 +292,7 @@ export class DragController {
         event.stopPropagation();
         this.clearAllViews();
         try {
-            await importExternalFiles(this.host.app, target, files);
+            await this.host.runBatch(() => importExternalFiles(this.host.app, target, files));
             this.host.renderTree();
         } catch (error) {
             this.host.reportError(error);
@@ -295,7 +300,8 @@ export class DragController {
     }
 
     attachPinBar(): void {
-        const bar = this.host.pinBar;
+        const bar = this.host.pinBar();
+        const container = this.host.parentRow();
         bar.addEventListener('dragstart', event => {
             const button = (event.target as Element).closest<HTMLElement>('.fpv-pin[data-path]');
             const path = button?.dataset.path;
@@ -307,7 +313,7 @@ export class DragController {
             if (event.dataTransfer) event.dataTransfer.effectAllowed = 'move';
         });
         bar.addEventListener('dragend', () => this.clear());
-        bar.addEventListener('dragover', event => {
+        container.addEventListener('dragover', event => {
             const button = (event.target as Element).closest<HTMLElement>('.fpv-pin[data-path]');
             const addButton = (event.target as Element).closest<HTMLElement>('.fpv-pin-add');
             const targetPath = button?.dataset.path;
@@ -321,10 +327,11 @@ export class DragController {
                 this.scrollDuringDrag(bar, event);
                 return;
             }
+            const data = this.host.data();
             const paths = this.moveDragPaths();
             if (paths && (addButton || !button)) {
                 const single = paths.length === 1 ? this.host.app.vault.getAbstractFileByPath(paths[0]) : null;
-                if (single instanceof TFolder && !this.host.data.pinnedFolders.includes(single.path)) {
+                if (single instanceof TFolder && !data.pinnedFolders.includes(single.path)) {
                     event.preventDefault();
                     event.stopPropagation();
                     (addButton ?? bar).addClass('fpv-drop-target');
@@ -342,11 +349,11 @@ export class DragController {
                 this.evaluateMove(button, event, this.host.app.vault.getAbstractFileByPath(targetPath), { parentPath: targetPath });
             }
         });
-        bar.addEventListener('dragleave', event => {
+        container.addEventListener('dragleave', event => {
             const related = event.relatedTarget as Node | null;
-            if (!related || !bar.contains(related)) {
+            if (!related || !container.contains(related)) {
                 this.stopDragScroll();
-                bar.querySelectorAll('.fpv-insert-before, .fpv-insert-after, .fpv-drop-target, .fpv-drop-invalid')
+                container.querySelectorAll('.fpv-insert-before, .fpv-insert-after, .fpv-drop-target, .fpv-drop-invalid')
                     .forEach(el => el.classList.remove('fpv-insert-before', 'fpv-insert-after', 'fpv-drop-target', 'fpv-drop-invalid'));
                 bar.removeClass('fpv-drop-target');
                 this.cancelDragHover();
@@ -358,14 +365,15 @@ export class DragController {
                 if (leaving.dataset.path && this.hoverParent === leaving.dataset.path) this.cancelDragHover();
             }
         });
-        bar.addEventListener('drop', event => {
+        container.addEventListener('drop', event => {
             const button = (event.target as Element).closest<HTMLElement>('.fpv-pin[data-path]');
             const addButton = (event.target as Element).closest<HTMLElement>('.fpv-pin-add');
             const targetPath = button?.dataset.path;
+            const data = this.host.data();
             if (this.pinDragPath && button && targetPath) {
                 event.preventDefault();
                 event.stopPropagation();
-                const pins = this.host.data.pinnedFolders;
+                const pins = data.pinnedFolders;
                 const sourcePath = this.pinDragPath;
                 const from = pins.indexOf(sourcePath);
                 const edge = this.midpointEdge(event, button);
@@ -382,7 +390,7 @@ export class DragController {
             const paths = this.moveDragPaths();
             if (paths && (addButton || !button)) {
                 const single = paths.length === 1 ? this.host.app.vault.getAbstractFileByPath(paths[0]) : null;
-                if (single instanceof TFolder && !this.host.data.pinnedFolders.includes(single.path)) {
+                if (single instanceof TFolder && !data.pinnedFolders.includes(single.path)) {
                     event.preventDefault();
                     event.stopPropagation();
                     this.clearAllViews();
@@ -402,7 +410,7 @@ export class DragController {
     }
 
     attachSubfolderBar(getOrder: () => string[], getParent: () => string | null): void {
-        const bar = this.host.subfolderBar;
+        const bar = this.host.subfolderBar();
         bar.addEventListener('dragstart', event => {
             const button = (event.target as Element).closest<HTMLElement>('.fpv-subfolder[data-path]');
             const path = button?.dataset.path;
@@ -477,7 +485,7 @@ export class DragController {
                 const to = next.indexOf(path);
                 if (to < 0) return;
                 next.splice(to + (edge === 'after' ? 1 : 0), 0, source.path);
-                this.host.data.subfolderOrders[zoneKey(parent)] = next;
+                this.host.data().subfolderOrders[zoneKey(parent)] = next;
                 this.host.persist();
                 this.host.views().forEach(view => view.drag.host.renderPins());
                 return;
@@ -492,7 +500,7 @@ export class DragController {
     }
 
     attachTree(getSelectedPaths: () => Set<string>): void {
-        const tree = this.host.tree;
+        const tree = this.host.tree();
         tree.addEventListener('dragstart', event => {
             const row = (event.target as Element).closest<HTMLElement>('.fpv-row[data-path]');
             const path = row?.dataset.path;
@@ -500,7 +508,7 @@ export class DragController {
             this.clear();
             const selected = getSelectedPaths();
             const paths = selected.has(path) ? [...selected] : [path];
-            const elements = paths.map(p => this.host.rows.get(p)).filter((el): el is HTMLElement => !!el);
+            const elements = paths.map(p => this.host.rows().get(p)).filter((el): el is HTMLElement => !!el);
             this.beginFileDrag(event, paths, elements);
         });
         tree.addEventListener('dragend', () => this.clear());

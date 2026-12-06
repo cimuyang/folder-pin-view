@@ -2,7 +2,7 @@ import { App, FuzzySuggestModal, Modal, setIcon, TAbstractFile, TFolder, Vault }
 import {
     MARKER_COLORS, MARKER_ICONS, MarkerColor, MarkerIcon, normalizeNameKey, PinMarker, validName,
 } from './model';
-import { planMove } from './move';
+import { canMoveRootsTo, resolveMoveRoots } from './move';
 
 function allFolders(vault: Vault, includeRoot: boolean): TFolder[] {
     const withHelper = vault as Vault & { getAllFolders?: (includeRoot?: boolean) => TFolder[] };
@@ -28,12 +28,11 @@ export class MoveFolderModal extends FuzzySuggestModal<TFolder> {
     }
 
     getItems(): TFolder[] {
+        const roots = resolveMoveRoots(this.app.vault, this.paths);
+        if (!roots || !roots.length) return [];
         const rank = new Map(this.recent.map((path, index) => [path, index]));
         return allFolders(this.app.vault, true)
-            .filter(folder => {
-                const plan = planMove(this.app.vault, this.paths, folder);
-                return !plan.error && plan.moves.length > 0;
-            })
+            .filter(folder => canMoveRootsTo(roots, folder))
             .sort((a, b) => (rank.get(a.path) ?? Infinity) - (rank.get(b.path) ?? Infinity)
                 || a.path.localeCompare(b.path, undefined, { numeric: true }));
     }

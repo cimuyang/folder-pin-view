@@ -41,8 +41,10 @@ export interface PluginData {
 
 const record = (v: unknown): Record<string, unknown> =>
     v !== null && typeof v === 'object' && !Array.isArray(v) ? v as Record<string, unknown> : {};
+export const isValidPath = (p: unknown): p is string =>
+    typeof p === 'string' && p.length > 0 && p !== '/' && !p.split('/').some(s => !s || s === '.' || s === '..');
 const paths = (v: unknown): string[] => Array.isArray(v)
-    ? [...new Set(v.filter((p): p is string => typeof p === 'string' && p.length > 0 && p !== '/' && !p.split('/').some(s => !s || s === '.' || s === '..')))] : [];
+    ? [...new Set((v as unknown[]).filter(isValidPath))] : [];
 export const zoneKey = (path: string | null): string => '@' + (path ?? '');
 export const containsPath = (folder: string | null, path: string): boolean =>
     !folder || path === folder || path.startsWith(folder + '/');
@@ -73,28 +75,37 @@ export function parseHiddenNames(raw: string): string[] {
     return result;
 }
 
-export function isSubfolderHidden(data: PluginData, folderPath: string): boolean {
+export function hiddenNameSet(data: PluginData): Set<string> {
+    return new Set(data.hiddenSubfolderNames.map(normalizeNameKey));
+}
+
+export function isSubfolderHidden(data: PluginData, folderPath: string, nameKeys?: ReadonlySet<string>): boolean {
     if (data.hiddenSubfolderPaths.includes(folderPath)) return true;
     const base = folderPath.split('/').pop() ?? folderPath;
     const key = normalizeNameKey(base);
-    return data.hiddenSubfolderNames.some(name => normalizeNameKey(name) === key);
+    return nameKeys ? nameKeys.has(key) : data.hiddenSubfolderNames.some(name => normalizeNameKey(name) === key);
 }
 
 export function normalizeData(raw: unknown): PluginData {
     const input = record(raw);
     const pins = paths(input.pinnedFolders);
-    const browseFolder = paths([input.browseFolderPath])[0] ?? null;
+    const browseFolder = isValidPath(input.browseFolderPath) ? input.browseFolderPath : null;
     const active = typeof input.activeFolderPath === 'string' && pins.includes(input.activeFolderPath)
         ? input.activeFolderPath : browseFolder && input.activeFolderPath === null ? null : pins[0] ?? null;
     const sortOrder = SORT_ORDERS.includes(input.sortOrder as SortOrder) ? input.sortOrder as SortOrder
         : input.sortOrder === 'desc' ? 'name-desc' : 'name-asc';
     const theme = resolveTheme(input.theme);
-    const recentRaw = Array.isArray(input.recentMoveFolders) ? input.recentMoveFolders : [];
-    const recent = [...new Set(recentRaw.reduce<string[]>((acc, item) => {
-        if (item === '/') acc.push(item);
-        else acc.push(...paths([item]));
-        return acc;
-    }, []))].slice(0, 5);
+    const recent: string[] = [];
+    const seenRecent = new Set<string>();
+    if (Array.isArray(input.recentMoveFolders)) {
+        for (const item of input.recentMoveFolders as unknown[]) {
+            if ((item === '/' || isValidPath(item)) && !seenRecent.has(item)) {
+                seenRecent.add(item);
+                recent.push(item);
+                if (recent.length >= 5) break;
+            }
+        }
+    }
     const isV6Plus = typeof input.version === 'number' && input.version >= 6;
     const hiddenNames = Array.isArray(input.hiddenSubfolderNames)
         ? parseHiddenNames(input.hiddenSubfolderNames.filter((item): item is string => typeof item === 'string').join(','))
@@ -125,7 +136,7 @@ export function normalizeData(raw: unknown): PluginData {
         browseFolderPath: browseFolder,
         zones: Object.create(null) as Record<string, ZoneState>,
     };
-    const subfolder = paths([input.activeSubfolderPath])[0];
+    const subfolder = isValidPath(input.activeSubfolderPath) ? input.activeSubfolderPath : null;
     if (data.showSubfolderBar && active && subfolder && directChild(active, subfolder) && !isSubfolderHidden(data, subfolder)) {
         data.activeSubfolderPath = subfolder;
     }
@@ -135,13 +146,13 @@ export function normalizeData(raw: unknown): PluginData {
     for (const [key, order] of Object.entries(record(input.folderSortOrders))) {
         if (!key.startsWith('@')) continue;
         const folder = key.slice(1) || null;
-        if (folder && !paths([folder]).length) continue;
+        if (folder && !isValidPath(folder)) continue;
         if (SORT_ORDERS.includes(order as SortOrder)) data.folderSortOrders[zoneKey(folder)] = order as SortOrder;
     }
     for (const [key, list] of Object.entries(record(input.pinnedNotes))) {
         if (!key.startsWith('@')) continue;
         const folder = key.slice(1) || null;
-        if (folder && !paths([folder]).length) continue;
+        if (folder && !isValidPath(folder)) continue;
         const valid = paths(list).filter(p => containsPath(folder, p) && p !== folder);
         if (valid.length) data.pinnedNotes[zoneKey(folder)] = valid;
     }
@@ -155,7 +166,7 @@ export function normalizeData(raw: unknown): PluginData {
         }
     }
     const savedRoots = Object.keys(record(input.zones)).filter(k => k.startsWith('@')).map(k => k.slice(1))
-        .filter(p => paths([p]).length && (pins.some(parent => containsPath(parent, p)) || !!browseFolder && containsPath(browseFolder, p)));
+        .filter(p => isValidPath(p) && (pins.some(parent => containsPath(parent, p)) || !!browseFolder && containsPath(browseFolder, p)));
     for (const path of [null, ...new Set([...pins, ...(browseFolder ? [browseFolder] : []), ...savedRoots])]) {
         const saved = record(record(input.zones)[zoneKey(path)]);
         data.zones[zoneKey(path)] = {
@@ -318,6 +329,20 @@ export function comparator(order: SortOrder, locale: string): (a: SortEntry, b: 
         const diff = (a[field] ?? 0) - (b[field] ?? 0);
         return (order.endsWith('desc') ? -diff : diff) || nameCompare(a, b);
     };
+}
+
+/** Schwartzian transform avoids allocating sort keys O(N log N) times on large directories. */
+export function sortByOrder<T>(
+    items: readonly T[],
+    order: SortOrder,
+    locale: string,
+    project: (item: T) => SortEntry,
+): T[] {
+    const compare = comparator(order, locale);
+    return items
+        .map(item => ({ item, entry: project(item) }))
+        .sort((a, b) => compare(a.entry, b.entry))
+        .map(wrapped => wrapped.item);
 }
 
 export function validName(name: string): boolean {
